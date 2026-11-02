@@ -13,6 +13,7 @@ namespace glia::util {
             if (fs::exists(curr / "data" / "rules.xml") || fs::exists(curr / ".git")) {
                 return curr.string();
             }
+            if (curr.parent_path() == curr) break;  // reached the filesystem root
             curr = curr.parent_path();
         }
         return fs::current_path().string();

@@ -182,6 +182,57 @@ The bootstrapping and testing process is designed to create a clean, multi-repos
     ./test_workspace.sh
     ```
 
+## 🗂️ Workflow, Taskbox, Review and Clean Commands
+
+These commands keep a personal development workflow under `~/.glia` (set `GLIA_HOME` to use another base directory).
+
+| Path | Purpose |
+|------|---------|
+| `~/.glia/workflow/workflow.md` | Workflow, one `# heading` per stage |
+| `~/.glia/workflow/taskbox.env` | Wildcards (`*1 "~/1/out.txt"`) and review terms (`review "term1" "term2"`) |
+| `~/.glia/archive/YYYY-MM-DD-N/` | Archived workflows (N increments per date) |
+| `~/.glia/workflow.conf` | Optional stage/template configuration |
+
+In `workflow.md`, each task line starts with `*` (completed) or `-` (still queued). If the directory or file is missing, it is created from the default C++ template. That template uses the five SDLC stages `requirements`, `design`, `development`, `test` and `maintenance`. Tasks are referenced by stage alias and position: `req`, `des`, `dev`, `test` and `main`, so `dev2` is the second development task.
+
+```bash
+glia workflow                              # status (offers to archive when everything is done)
+glia workflow edit                         # step through tasks; type new text + Enter to save, Enter keeps, :b back, :q quit
+glia workflow edit dev2 "Add XML parser."  # replace the second development line
+glia workflow delete req1                  # delete the first requirement
+glia workflow add des                      # prompt for a new design step
+glia workflow add des "Create a UML chart."
+glia workflow update                       # cycle through tasks, answer * or - for each
+glia workflow update dev1 "*"              # set one task's status (omit the sign to toggle)
+glia workflow archive                      # archive now and start a fresh workflow
+
+glia taskbox store "*1" "~/1/out.txt"      # store a wildcard in taskbox.env
+glia taskbox store "*2" "~/2/out.txt"
+glia taskbox list
+glia taskbox compare [*1 *2]               # diff two files or directories
+glia taskbox search "keyword"              # side-by-side matches (half terminal width each)
+glia taskbox context "keyword"             # matches with 10 lines of context
+
+glia review [file|wildcard]                # search the review terms (default: *1)
+glia review store "term1" "term2"          # replace the review terms ("add" appends)
+
+glia clean                                 # archive ~/.glia/workflow and reset it
+```
+
+**Custom formats.** To use stages other than the SDLC, either replace the `stages` (`name|alias`) and `template` (`stage|task`) lists on the `workflow` command in `data/rules.xml`, or create `~/.glia/workflow.conf`:
+
+```text
+stage plan pl
+stage do
+stage check chk
+stage act
+task plan Define the objective
+```
+
+Any `# heading` already present in `workflow.md` is also kept, and can be referenced by an unambiguous prefix of its name.
+
+**Tests:** `test/test_workflow.cpp` (unit, target `test_workflow`), `tests/bdd/test_workflow_commands.sh` / `tests/bdd/test_workflow_commands_bdd.py` (BDD), and the `workflow_commands` SDD card (`tests/sdd/cards/WorkflowCommandsClass.cpp`, facts in `tests/sdd/facts/workflow_commands.facts`).
+
 ## Core Purpose
 
 QuantaGlia simulates the behavior of biological glial cells: maintaining system health by pruning unused connections, fostering the growth of productive knowledge, and dynamically reorganizing structures based on learning outcomes.

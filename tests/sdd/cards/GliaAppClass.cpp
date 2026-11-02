@@ -17,6 +17,7 @@
 #include "ScoringClass.h"
 #include "QtlClass.h"
 #include "TuiAdvancedClass.h"
+#include "WorkflowCommandsClass.h"
 
 namespace fs = std::filesystem;
 
@@ -38,6 +39,8 @@ int main(int argc, char** argv) {
     auto enh_facts = Sorrel::Sdd::Util::FactReader::readFacts("tests/sdd/facts/enhancements.facts");
     auto audit_facts = Sorrel::Sdd::Util::FactReader::readFacts("tests/sdd/facts/glia_audit.facts");
     auto qtl_facts = Sorrel::Sdd::Util::FactReader::readFacts("tests/sdd/facts/qtl.facts");
+    auto wf_facts = Sorrel::Sdd::Util::FactReader::readFacts("tests/sdd/facts/workflow_commands.facts");
+    facts.insert(wf_facts.begin(), wf_facts.end());
     facts.insert(enh_facts.begin(), enh_facts.end());
     facts.insert(audit_facts.begin(), audit_facts.end());
     facts.insert(qtl_facts.begin(), qtl_facts.end());
@@ -59,6 +62,7 @@ int main(int argc, char** argv) {
         tui_verification();
         advanced_tui_verification();
         glia::test::qtl_empirical_verification();
+        glia::test::workflow_commands_verification();
         return 0;
     }
 
@@ -79,6 +83,7 @@ int main(int argc, char** argv) {
     else if (cardName == "tui") tui_verification();
     else if (cardName == "tui_advanced") advanced_tui_verification();
     else if (cardName == "qtl") glia::test::qtl_empirical_verification();
+    else if (cardName == "workflow_commands") glia::test::workflow_commands_verification();
     else {
         std::cerr << "Unknown logical card: " << cardName << std::endl;
         return 1;

@@ -15,6 +15,7 @@
 #include "harvest_cmd.h"
 #include "prune_cmd.h"
 #include "report_cmd.h"
+#include "glia_workflow_cmds.h"
 #include "../config/config.h"
 #include "../cli/cli.h"
 
@@ -32,6 +33,10 @@ int main(int argc, char** argv) {
     registry.registerCommand(std::make_unique<glia::app::AnnotateCommand>());
     registry.registerCommand(std::make_unique<glia::app::AuditCommand>());
     registry.registerCommand(std::make_unique<glia::app::ConfigCommand>());
+    registry.registerCommand(std::make_unique<glia::app::WorkflowCommand>());
+    registry.registerCommand(std::make_unique<glia::app::TaskboxCommand>());
+    registry.registerCommand(std::make_unique<glia::app::ReviewCommand>());
+    registry.registerCommand(std::make_unique<glia::app::CleanCommand>());
 
     for (const auto& name : registry.listCommands()) {
         registry.getCommand(name)->setRegistry(&registry);

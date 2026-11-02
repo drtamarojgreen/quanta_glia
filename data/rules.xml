@@ -161,6 +161,42 @@
   </command>
   <command name="qtl" description="Analyze repository for QTL violations and generate task list" type="internal" target="QtlCommand"/>
 
+  <!-- Workflow Management (~/.glia/workflow) -->
+  <command name="workflow" description="Track staged workflow tasks in ~/.glia/workflow/workflow.md" type="internal" target="WorkflowCommand">
+    <!-- Stages as name|alias. Replace these (and the template) to use a format other than the SDLC.
+         ~/.glia/workflow.conf ("stage NAME ALIAS" / "task STAGE TEXT" lines) overrides this list. -->
+    <list name="stages">
+        <item>requirements|req</item>
+        <item>design|des</item>
+        <item>development|dev</item>
+        <item>test|test</item>
+        <item>maintenance|main</item>
+    </list>
+    <list name="template">
+        <item>requirements|Gather functional requirements for the C++ application</item>
+        <item>requirements|Define non-functional requirements (performance, portability, C++ standard)</item>
+        <item>requirements|Identify target platforms, compilers and third-party dependencies</item>
+        <item>design|Define the module and class architecture</item>
+        <item>design|Design public headers and interfaces</item>
+        <item>design|Choose the build system (CMake) and project layout</item>
+        <item>development|Set up the CMake project and directory structure</item>
+        <item>development|Implement core classes and functions</item>
+        <item>development|Integrate third-party libraries</item>
+        <item>development|Enforce coding standards with clang-format and clang-tidy</item>
+        <item>test|Write unit tests for core components</item>
+        <item>test|Run integration and system tests</item>
+        <item>test|Check memory safety with sanitizers and Valgrind</item>
+        <item>maintenance|Package and release the application</item>
+        <item>maintenance|Track bugs and apply fixes</item>
+        <item>maintenance|Refactor and update dependencies</item>
+    </list>
+  </command>
+  <command name="taskbox" description="Store wildcards and compare/search files or directories" type="internal" target="TaskboxCommand">
+    <param key="context_lines" value="10"/>
+  </command>
+  <command name="review" description="Search the default wildcard file for stored review terms" type="internal" target="ReviewCommand"/>
+  <command name="clean" description="Archive the workflow directory and reset ~/.glia/workflow" type="internal" target="CleanCommand"/>
+
   <!-- External Governance -->
   <command name="git-version" description="Verify environment Git capability" type="external" target="git --version"/>
   <command name="system-check" description="Validate system resource availability" type="external" target="df -h / &amp;&amp; free -m"/>

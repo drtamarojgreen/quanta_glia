@@ -21,6 +21,9 @@
 #include "capabilities.h"
 #include "genome_cmd.h"
 #include "glia_qtl_cmd.h"
+#include "glia_workflow_cmds.h"
+#include "../util/fs_utils.h"
+#include <filesystem>
 #include "../cli/cli.h"
 #include "../util/translator.h"
 #include "../core/state.h"
@@ -71,6 +74,10 @@ void registerAllCreators() {
     reg("RestrictionsCommand", [](){ return std::make_unique<RestrictionsCommand>(); });
     reg("ScoreCommand", [](){ return std::make_unique<ScoreCommand>(); });
     reg("QtlCommand", [](){ return std::make_unique<QtlCommand>(); });
+    reg("WorkflowCommand", [](){ return std::make_unique<WorkflowCommand>(); });
+    reg("TaskboxCommand", [](){ return std::make_unique<TaskboxCommand>(); });
+    reg("ReviewCommand", [](){ return std::make_unique<ReviewCommand>(); });
+    reg("CleanCommand", [](){ return std::make_unique<CleanCommand>(); });
 }
 
 int main(int argc, char** argv) {
@@ -80,6 +87,10 @@ int main(int argc, char** argv) {
 
     Config appCfg;
     appCfg.load("config.yaml");
+
+    if (!std::filesystem::exists(appCfg.rulesPath)) {
+        appCfg.rulesPath = glia::util::findRulesXml();
+    }
 
     CommandRegistry registry;
     auto metaList = CommandLoader::loadFromXml(appCfg.rulesPath);
@@ -95,6 +106,12 @@ int main(int argc, char** argv) {
             registry.registerCommand(std::move(cmd));
         }
     }
+
+    // Workflow tooling works from any directory, even without rules.xml.
+    if (!registry.getCommand("workflow")) registry.registerCommand(std::make_unique<WorkflowCommand>());
+    if (!registry.getCommand("taskbox")) registry.registerCommand(std::make_unique<TaskboxCommand>());
+    if (!registry.getCommand("review")) registry.registerCommand(std::make_unique<ReviewCommand>());
+    if (!registry.getCommand("clean")) registry.registerCommand(std::make_unique<CleanCommand>());
 
     for (const auto& name : registry.listCommands()) {
         registry.getCommand(name)->setRegistry(&registry);

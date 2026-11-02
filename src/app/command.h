@@ -18,6 +18,7 @@ public:
     virtual glia::core::CommandResult execute(const std::vector<std::string>& args) = 0;
     virtual void configure(const CommandMetadata& meta) { m_meta = meta; }
     void setRegistry(CommandRegistry* reg) { m_registry = reg; }
+    const CommandMetadata& metadata() const { return m_meta; }
 protected:
     CommandMetadata m_meta;
     CommandRegistry* m_registry = nullptr;

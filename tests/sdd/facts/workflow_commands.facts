@@ -1,0 +1,29 @@
+# SDD Facts for the workflow, taskbox, review and clean commands
+# Verified empirical results emitted by tests/sdd/cards/WorkflowCommandsClass.cpp
+
+Situation: A user tracks an SDLC workflow under ~/.glia/workflow
+Is workflow_status_code = 0
+Is workflow_dir_created = 1
+Is workflow_sdlc_headings = 5
+Is workflow_cpp_template = 1
+Is workflow_edit_dev2 = 1
+Is workflow_delete_req1 = 1
+Is workflow_add_des = 1
+Is workflow_update_marks_done = 1
+Needs workflow_archive_prompted = 1
+Needs workflow_archive_dated_dir = 1
+
+Situation: A user compares and searches two stored wildcards
+Is taskbox_env_written = 1
+Is taskbox_compare_code = 0
+Is taskbox_compare_detects_diff = 1
+Is taskbox_search_zero_results_side = 1
+Is taskbox_context_shows_neighbours = 1
+
+Situation: A user reviews a file for stored terms
+Is review_code = 0
+Is review_terms_reported = 3
+
+Situation: A user cleans the workflow directory
+Is clean_code = 0
+Is clean_archived_taskbox = 1

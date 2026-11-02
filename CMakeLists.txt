@@ -29,6 +29,7 @@ set(SOURCES
     src/app/glia_discovery_cmds.cpp
     src/app/glia_score_cmds.cpp
     src/app/glia_qtl_cmd.cpp
+    src/app/glia_workflow_cmds.cpp
     src/app/genome_cmd.cpp
     src/app/command_loader.cpp
     src/app/command_factory.cpp
@@ -62,6 +63,7 @@ set(GLIA_SOURCES_NO_MAIN
     src/app/glia_discovery_cmds.cpp
     src/app/glia_score_cmds.cpp
     src/app/glia_qtl_cmd.cpp
+    src/app/glia_workflow_cmds.cpp
     src/app/glia_init_cmd.cpp
     src/app/harvest_cmd.cpp
     src/app/prune_cmd.cpp
@@ -111,6 +113,9 @@ target_include_directories(test_rules PRIVATE src)
 add_executable(glia ${GLIA_SOURCES})
 target_include_directories(glia PRIVATE src)
 
+add_executable(test_workflow test/test_workflow.cpp ${GLIA_SOURCES_NO_MAIN})
+target_include_directories(test_workflow PRIVATE src)
+
 add_executable(test_tui_core test/test_tui_core.cpp ${GLIA_SOURCES_NO_MAIN})
 target_include_directories(test_tui_core PRIVATE src)
 
@@ -128,6 +133,7 @@ add_executable(sorrel_test
     tests/sdd/cards/ScoringClass.cpp
     tests/sdd/cards/QtlClass.cpp
     tests/sdd/cards/TuiAdvancedClass.cpp
+    tests/sdd/cards/WorkflowCommandsClass.cpp
     src/app/command.cpp
     src/app/lifecycle.cpp
     src/app/feature_flags.cpp
@@ -149,6 +155,7 @@ add_executable(sorrel_test
     src/app/glia_discovery_cmds.cpp
     src/app/glia_score_cmds.cpp
     src/app/glia_qtl_cmd.cpp
+    src/app/glia_workflow_cmds.cpp
     src/util/xml_parser.cpp
     src/util/translator.cpp
     src/core/state.cpp
