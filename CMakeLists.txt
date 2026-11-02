@@ -5,6 +5,34 @@ project(glia_app VERSION 1.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+set(VISION_SOURCES
+    src/vision/analyze_lines.cpp
+    src/vision/environment.cpp
+    src/vision/error_object.cpp
+    src/vision/log_reader.cpp
+    src/vision/produce_resolutions.cpp
+    src/vision/try_alternatives.cpp
+    src/vision/config.cpp
+    src/vision/create_reports.cpp
+)
+
+add_executable(visionlint src/vision/main.cpp ${VISION_SOURCES})
+target_include_directories(visionlint PRIVATE include)
+
+add_executable(VisionLintTest
+    ${VISION_SOURCES}
+    test/test_analyze_lines.cpp
+    test/test_environment.cpp
+    test/test_log_reader.cpp
+    test/test_main.cpp
+    test/test_produce_resolutions.cpp
+    test/test_try_alternatives.cpp
+    test/test_integration.cpp
+    test/test_sample_logs.cpp
+    test/test_helpers.cpp
+)
+target_include_directories(VisionLintTest PRIVATE include)
+
 set(SOURCES
     src/app/main.cpp
     src/app/command.cpp
