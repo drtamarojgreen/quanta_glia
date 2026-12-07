@@ -1,3 +1,7 @@
+#include "util/bypass.h"
+#include <functional>
+#include <utility>
+#include <vector>
 #include <iostream>
 #include <map>
 #include <string>
@@ -45,49 +49,58 @@ int main(int argc, char** argv) {
     facts.insert(audit_facts.begin(), audit_facts.end());
     facts.insert(qtl_facts.begin(), qtl_facts.end());
 
+    // Review this repository's exceptions before any card runs. An exception without
+    // a reason isn't accepted, so nothing runs until it is corrected.
+    const auto bypass = glia::util::Bypass::load();
+    std::cout << "--- Bypass Review ---" << std::endl;
+    std::cout << "bypass_entries = " << bypass.entries().size() << std::endl;
+    std::cout << "bypass_invalid_entries = " << bypass.invalid().size() << std::endl;
+    if (!bypass.invalid().empty()) {
+        for (const auto& problem : bypass.invalid()) std::cerr << "Invalid bypass: " << problem << std::endl;
+        std::cerr << "Fix " << bypass.path() << " before running the SDD tests." << std::endl;
+        return 2;
+    }
+
+    const std::vector<std::pair<std::string, std::function<void()>>> cards = {
+        {"config_serialization", [&] { sorrel_glia_config_serialization_card(facts); }},
+        {"reporting", [&] { reporting_enhancement_verification(facts); }},
+        {"harvester", [&] { harvester_enhancement_verification(facts); }},
+        {"pruner", [&] { pruner_enhancement_verification(facts); }},
+        {"harvester_collision", [&] { harvester_collision_verification(facts); }},
+        {"audit", [] { audit_verification(); }},
+        {"safety", [] { safety_verification(); }},
+        {"qprocess", [] { qprocess_verification(); }},
+        {"workflow", [] { workflow_verification(); }},
+        {"waste", [] { waste_verification(); }},
+        {"robustness", [] { robustness_verification(); }},
+        {"dynamic_command", [] { dynamic_command_verification(); }},
+        {"scoring", [] { scoring_verification(); }},
+        {"tui", [] { tui_verification(); }},
+        {"tui_advanced", [] { advanced_tui_verification(); }},
+        {"qtl", [] { glia::test::qtl_empirical_verification(); }},
+        {"workflow_commands", [] { glia::test::workflow_commands_verification(); }},
+    };
+
+    auto runCard = [&](const std::string& name, const std::function<void()>& card) {
+        if (const auto* entry = bypass.cardEntry(name)) {
+            std::cout << "BYPASSED_CARD [" << name << "]: " << entry->reason << std::endl;
+            return;
+        }
+        card();
+    };
+
     if (argc < 2) {
-        sorrel_glia_config_serialization_card(facts);
-        reporting_enhancement_verification(facts);
-        harvester_enhancement_verification(facts);
-        pruner_enhancement_verification(facts);
-        harvester_collision_verification(facts);
-        audit_verification();
-        safety_verification();
-        qprocess_verification();
-        workflow_verification();
-        waste_verification();
-        robustness_verification();
-        dynamic_command_verification();
-        scoring_verification();
-        tui_verification();
-        advanced_tui_verification();
-        glia::test::qtl_empirical_verification();
-        glia::test::workflow_commands_verification();
+        for (const auto& [name, card] : cards) runCard(name, card);
         return 0;
     }
 
-    std::string cardName = argv[1];
-    if (cardName == "config_serialization") sorrel_glia_config_serialization_card(facts);
-    else if (cardName == "reporting") reporting_enhancement_verification(facts);
-    else if (cardName == "harvester") harvester_enhancement_verification(facts);
-    else if (cardName == "pruner") pruner_enhancement_verification(facts);
-    else if (cardName == "harvester_collision") harvester_collision_verification(facts);
-    else if (cardName == "audit") audit_verification();
-    else if (cardName == "safety") safety_verification();
-    else if (cardName == "qprocess") qprocess_verification();
-    else if (cardName == "workflow") workflow_verification();
-    else if (cardName == "waste") waste_verification();
-    else if (cardName == "robustness") robustness_verification();
-    else if (cardName == "dynamic_command") dynamic_command_verification();
-    else if (cardName == "scoring") scoring_verification();
-    else if (cardName == "tui") tui_verification();
-    else if (cardName == "tui_advanced") advanced_tui_verification();
-    else if (cardName == "qtl") glia::test::qtl_empirical_verification();
-    else if (cardName == "workflow_commands") glia::test::workflow_commands_verification();
-    else {
-        std::cerr << "Unknown logical card: " << cardName << std::endl;
-        return 1;
+    const std::string cardName = argv[1];
+    for (const auto& [name, card] : cards) {
+        if (name == cardName) {
+            runCard(name, card);
+            return 0;
+        }
     }
-
-    return 0;
+    std::cerr << "Unknown logical card: " << cardName << std::endl;
+    return 1;
 }

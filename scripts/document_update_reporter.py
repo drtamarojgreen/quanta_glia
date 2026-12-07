@@ -8,7 +8,7 @@ def get_last_update_date(file_path):
     Gets the last Git commit date for a given file.
     """
     try:
-        cmd = ['git', 'log', '-1', '--format=%cI', file_path]
+        cmd = ['git', 'log', '-1', '--format=%cI', '--', file_path]
         result = subprocess.run(cmd, capture_output=True, text=True, check=True)
         return result.stdout.strip()
     except (subprocess.CalledProcessError, FileNotFoundError):

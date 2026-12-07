@@ -66,8 +66,8 @@ bool Pruner::execute(const std::string& repoPath, const std::string& decision, c
     fs::path p(repoPath);
     if (decision == "ARCHIVE") {
         fs::path dest = fs::path(archivePath) / p.filename();
-        fs::create_directories(archivePath);
         if (dryRun) { std::cout << "[DRY RUN] Archiving " << p.filename() << " to " << dest << std::endl; return true; }
+        fs::create_directories(archivePath);
         fs::rename(p, dest);
         return true;
     }

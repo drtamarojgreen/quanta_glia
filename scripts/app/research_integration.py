@@ -53,6 +53,9 @@ def run_single_topic_evaluation(concept: str, llm_client, evaluation_points: lis
 
     # 3. Get an answer from the LLM
     answer = llm_client.get_answer(topic)
+    if answer is None:
+        logging.error("The LLM gave no answer, so there is nothing to evaluate. Is it enabled in config.yaml?")
+        return []
     print(f"LLM Answer:\n---\n{answer}\n---\n")
 
     # 5. Evaluate the answer

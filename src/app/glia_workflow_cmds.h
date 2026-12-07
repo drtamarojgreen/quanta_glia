@@ -4,9 +4,11 @@
 // Workflow, taskbox, review and clean commands.
 //
 //   ~/.glia/workflow/workflow.md   - staged task list ("* " done, "- " queued)
+//   ~/.glia/workflow/repos/NAME/TEMPLATE.md - task list for a repository cloned with --repo
 //   ~/.glia/workflow/taskbox.env   - wildcard -> path entries and review terms
 //   ~/.glia/archive/YYYY-MM-DD-N/  - archived workflows
 //   ~/.glia/workflow.conf          - optional stage/template configuration
+//   ~/.glia/templates/NAME.conf    - custom or overriding repository templates
 //
 // The base directory (~/.glia) can be overridden with the GLIA_HOME
 // environment variable, which the test-suites use for isolation.
@@ -28,6 +30,9 @@ struct GliaPaths {
     static std::string workflowFile();  // <home>/workflow/workflow.md
     static std::string taskboxFile();   // <home>/workflow/taskbox.env
     static std::string configFile();    // <home>/workflow.conf
+    static std::string templateDir();   // <home>/templates
+    static std::string repoWorkflowDir(const std::string& repo); // <home>/workflow/repos/<repo>
+    static std::string repoWorkflowFile(const std::string& repo, const std::string& tmpl); // .../<repo>/<tmpl>.md
     static std::string expandUser(const std::string& path);
 };
 
@@ -35,6 +40,15 @@ struct GliaPaths {
 struct WorkflowStage {
     std::string name;   // heading, e.g. "development"
     std::string alias;  // short reference, e.g. "dev" (dev2 == 2nd dev task)
+};
+
+// A repository checked out under ./workspace for a per-repo task list.
+struct RepoTarget {
+    std::string name;    // e.g. "quanta_ethos"
+    std::string path;    // absolute path of the clone
+    std::string commit;  // abbreviated pinned or checked-out commit, "HEAD" if the repo has none
+    std::string branch;  // branch checked out for the task list, "HEAD" if detached
+    bool cloned = false; // false when an existing clone was reused
 };
 
 struct WorkflowConfig {
@@ -51,6 +65,8 @@ struct WorkflowConfig {
     void applyMetadata(const CommandMetadata& meta);
     // Default configuration, overridden by rules.xml metadata then workflow.conf.
     static WorkflowConfig resolve(const CommandMetadata* meta = nullptr);
+    // Copy with {repo}, {commit}, {branch} and {path} substituted in the task template.
+    WorkflowConfig forRepo(const RepoTarget& target) const;
 };
 
 // ------------------------------------------------------------- document ---
@@ -89,16 +105,42 @@ public:
     bool allComplete() const;   // true only when there is at least one task
 };
 
-// Loads (creating directory + template when missing) and saves workflow.md.
+// Loads (creating directory + template when missing) and saves a task list:
+// workflow.md by default, or the given file.
 class WorkflowStore {
 public:
-    explicit WorkflowStore(WorkflowConfig cfg = WorkflowConfig::resolve());
-    bool ensure();                     // creates ~/.glia/workflow + workflow.md
+    explicit WorkflowStore(WorkflowConfig cfg = WorkflowConfig::resolve(), std::string file = "");
+    bool ensure();                     // creates the directory + task list
     WorkflowDocument load();
     bool save(const WorkflowDocument& doc);
     const WorkflowConfig& config() const { return m_cfg; }
+    const std::string& file() const { return m_file; }
 private:
     WorkflowConfig m_cfg;
+    std::string m_file;
+};
+
+// ----------------------------------------------------------- repository ---
+struct RepoWorkspace {
+    // "https://host/org/name.git" or "git@host:org/name.git" -> "name". Returns
+    // "" when no name usable as a single path component can be derived.
+    static std::string nameFromSpec(const std::string& spec);
+    // Clones spec into ./workspace/<name> unless it is already there. When a
+    // commit is given, checks out branch glia/<tmpl>-<commit>, creating it at that
+    // commit if needed. A bare name selects an existing clone.
+    static bool prepare(const std::string& spec, const std::string& commit, const std::string& tmpl,
+                        RepoTarget& out, std::string& error);
+};
+
+// Named task-list templates: assessment, feature, testing and merge are built in;
+// ~/.glia/templates/<name>.conf adds to or overrides them, in workflow.conf format.
+struct RepoTemplates {
+    static const char* defaultName() { return "assessment"; }
+    static std::vector<std::string> names();
+    static bool isBuiltin(const std::string& name);
+    static bool load(const std::string& name, WorkflowConfig& out, std::string& error);
+    // Templates with an existing task list for the repository.
+    static std::vector<std::string> listsFor(const std::string& repo);
 };
 
 // -------------------------------------------------------------- archive ---
@@ -173,7 +215,7 @@ private:
     std::istream& in() const;
     std::ostream& out() const;
     std::string ask(const std::string& prompt) const;
-    void printStatus(const WorkflowDocument& doc) const;
+    void printStatus(const WorkflowDocument& doc, const std::string& file) const;
     void offerArchive(WorkflowStore& store, const WorkflowDocument& doc);
 };
 

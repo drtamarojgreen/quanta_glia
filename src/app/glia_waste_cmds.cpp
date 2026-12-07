@@ -2,6 +2,7 @@
 #include "../cli/cli.h"
 #include "../util/string_utils.h"
 #include "../util/translator.h"
+#include "../util/bypass.h"
 #include "../util/fs_utils.h"
 #include "command_loader.h"
 #include <iostream>
@@ -25,12 +26,13 @@ glia::core::CommandResult WasteScanCommand::execute(const std::vector<std::strin
     std::vector<std::pair<std::string, std::regex>> patterns;
     if (m_meta.lists.count("patterns")) {
         for (const auto& p : m_meta.lists.at("patterns")) {
-            patterns.push_back({"Match", std::regex(p, std::regex::icase)});
+            patterns.push_back({p, std::regex(p, std::regex::icase)});
         }
     }
 
     std::vector<std::string> headers = {Translator::t("col_file"), Translator::t("col_line"), Translator::t("col_snippet")};
     std::vector<std::vector<std::string>> rows;
+    auto bypass = glia::util::Bypass::load();
 
     for (const auto& entry : fs::recursive_directory_iterator(".")) {
         bool skip = false;
@@ -51,6 +53,7 @@ glia::core::CommandResult WasteScanCommand::execute(const std::vector<std::strin
             lineNum++;
             for (const auto& [name, regex] : patterns) {
                 if (std::regex_search(line, regex)) {
+                    if (bypass.covers(name, entry.path(), line)) continue;
                     std::string snippet = line;
                     if (snippet.length() > 30) snippet = snippet.substr(0, 27) + "...";
                     rows.push_back({entry.path().filename().string(), std::to_string(lineNum), snippet});
@@ -60,6 +63,7 @@ glia::core::CommandResult WasteScanCommand::execute(const std::vector<std::strin
         }
     }
 
+    std::cout << "bypassed_violations = " << bypass.bypassed() << std::endl;
     if (rows.empty()) return {glia::core::ExitCode::Success, Translator::t("msg_clear")};
     glia::cli::Terminal::printTable(headers, rows);
     return {glia::core::ExitCode::Success, Translator::t("msg_audit_complete")};
@@ -72,13 +76,14 @@ glia::core::CommandResult VerifyStructureCommand::execute(const std::vector<std:
         for (const auto& v : m_meta.lists.at("violations")) {
             size_t sep = v.find('|');
             if (sep != std::string::npos) {
-                violations.push_back({v.substr(0, sep), std::regex(v.substr(sep+1), std::regex::extended)});
+                violations.push_back({v.substr(0, sep), std::regex(v.substr(sep+1), std::regex::ECMAScript)});
             }
         }
     }
 
     std::vector<std::string> headers = {Translator::t("col_file"), Translator::t("col_line"), Translator::t("col_type"), Translator::t("col_snippet")};
     std::vector<std::vector<std::string>> rows;
+    auto bypass = glia::util::Bypass::load();
 
     for (const auto& entry : fs::recursive_directory_iterator(".")) {
         bool skip = false;
@@ -96,11 +101,13 @@ glia::core::CommandResult VerifyStructureCommand::execute(const std::vector<std:
         for (const auto& [name, regex] : violations) {
             auto found = glia::util::findViolations(name, content, regex);
             for (const auto& v : found) {
+                if (bypass.covers(name, entry.path(), v.snippet)) continue;
                 rows.push_back({entry.path().filename().string(), std::to_string(v.line), name, v.snippet});
             }
         }
     }
 
+    std::cout << "bypassed_violations = " << bypass.bypassed() << std::endl;
     if (rows.empty()) return {glia::core::ExitCode::Success, Translator::t("msg_clear")};
     glia::cli::Terminal::printTable(headers, rows);
     return {glia::core::ExitCode::Success, Translator::t("msg_audit_complete")};

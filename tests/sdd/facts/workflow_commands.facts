@@ -13,6 +13,15 @@ Is workflow_update_marks_done = 1
 Needs workflow_archive_prompted = 1
 Needs workflow_archive_dated_dir = 1
 
+Situation: A user creates a task list for a repository with workflow --repo
+Is workflow_repo_origin_ready = 1
+Is workflow_repo_code = 0
+Is workflow_repo_cloned = 1
+Is workflow_repo_list_custom = 1
+Is workflow_repo_pin_code = 0
+Is workflow_repo_pin_branch = 1
+Is workflow_repo_templates = 4
+
 Situation: A user compares and searches two stored wildcards
 Is taskbox_env_written = 1
 Is taskbox_compare_code = 0

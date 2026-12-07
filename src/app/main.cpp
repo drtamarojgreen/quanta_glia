@@ -52,6 +52,7 @@ int main(int argc, char** argv) {
     auto* cmd = registry.getCommand(cmdName);
     glia::core::CommandResult result;
     if (cmd) {
+        cmd->setOptions(parser.getOptions());
         result = cmd->execute(pos);
     } else if (cmdName == "help") {
         std::cout << "Available commands:\n";

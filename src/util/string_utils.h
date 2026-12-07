@@ -56,6 +56,17 @@ namespace glia::util {
         return violations;
     }
 
+    // A /pattern/ query must compile; any other query is a plain fuzzy search.
+    inline bool isValidPattern(const std::string& query) {
+        if (query.size() <= 2 || query.front() != '/' || query.back() != '/') return true;
+        try {
+            std::regex re(query.substr(1, query.size() - 2));
+            return true;
+        } catch (const std::regex_error&) {
+            return false;
+        }
+    }
+
     inline bool fuzzyMatch(const std::string& query, const std::string& target, bool caseSensitive = false) {
         if (query.empty()) return true;
         if (query.size() > 2 && query.front() == '/' && query.back() == '/') {
@@ -63,7 +74,7 @@ namespace glia::util {
                 auto flags = caseSensitive ? std::regex::ECMAScript : std::regex::icase;
                 std::regex re(query.substr(1, query.size() - 2), flags);
                 return std::regex_search(target, re);
-            } catch (...) { return false; }
+            } catch (const std::regex_error&) { return false; }
         }
         size_t queryIdx = 0;
         size_t targetIdx = 0;

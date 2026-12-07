@@ -11,7 +11,8 @@ functionality is to:
 1.  Clone one or more Git repositories from provided URLs.
 2.  Scan the cloned repositories for key files (e.g., README, LICENSE).
 3.  Extract the content of these files and store them in a local "knowledge base"
-    directory, organized by repository.
+    directory, organized by repository, with a repository_analysis.json describing
+    its structure. A repository with none of these files stores nothing.
 
 This script is the foundation for a more advanced system that will eventually
 include intelligent pruning and curation of the knowledge base, as described in
@@ -21,8 +22,8 @@ Usage:
     python3 scripts/quanta_glia.py <repo_url_1> <repo_url_2> ...
 
 Example:
-    python3 scripts/quanta_glia.py https://github.com/drtamarojgreen/quanta_ethos.git
-    python3 scripts/quanta_glia.py ../quanta_ethos
+    python3 scripts/quanta_glia.py https://github.com/org/project.git
+    python3 scripts/quanta_glia.py workspace/project
 """
 
 import os
@@ -52,13 +53,14 @@ logger = setup_logger(name='QuantaGlia-Harvester')
 # Global config variables
 KNOWLEDGE_BASE = None
 REPO_CACHE = None
+TARGET_TOPICS = None
 MAX_REPOS = None
 LLAMACPP_URL = None
 LLAMACPP_ENABLED = False
 
 def apply_config(config_data):
     """Applies the loaded configuration to global variables."""
-    global KNOWLEDGE_BASE, REPO_CACHE, MAX_REPOS, LLAMACPP_URL, LLAMACPP_ENABLED
+    global KNOWLEDGE_BASE, REPO_CACHE, TARGET_TOPICS, MAX_REPOS, LLAMACPP_URL, LLAMACPP_ENABLED
 
     if config_data is None:
         logging.error("No configuration data to apply.")
@@ -67,6 +69,7 @@ def apply_config(config_data):
     main_config = config_data.get('main', {})
     KNOWLEDGE_BASE = Path(main_config.get("knowledge_base", "./knowledge_base"))
     REPO_CACHE = Path(main_config.get("repo_cache", "./repo_cache"))
+    TARGET_TOPICS = main_config.get("target_topics", ["README", "LICENSE", "CONTRIBUTING", "ethics", "usage"])
     MAX_REPOS = main_config.get("max_repos", 10)
 
     llamacpp_config = config_data.get('llamacpp', {})
@@ -75,6 +78,25 @@ def apply_config(config_data):
 
 # The KNOWLEDGE_BASE and REPO_CACHE directories are created inside main()
 # after the configuration is loaded.
+
+
+def extract_key_info(repo_path):
+    """Returns {path relative to the repository: content} for files matching a target topic."""
+    repo_name = repo_path.name
+    extracted = {}
+    for root, dirs, files in os.walk(repo_path):
+        dirs[:] = sorted(d for d in dirs if d != '.git')
+        for file in sorted(files):
+            if any(topic.lower() in file.lower() for topic in TARGET_TOPICS):
+                full_path = Path(root) / file
+                relative_path = full_path.relative_to(repo_path).as_posix()
+                try:
+                    with open(full_path, 'r', encoding='utf-8', errors='ignore') as f:
+                        extracted[relative_path] = f.read()
+                    logging.info(f"Extracted {relative_path} from {repo_name}")
+                except OSError as e:
+                    logging.warning(f"Error reading {relative_path} in {repo_name}: {e}")
+    return extracted
 
 
 def analyze_repository(repo_path):
@@ -118,8 +140,20 @@ def analyze_repository(repo_path):
 
     return knowledge
 
-def store_to_knowledge_base(repo_name, knowledge_data):
-    """Stores the analyzed repository knowledge as a single JSON file."""
+def store_to_knowledge_base(repo_name, extracted_data):
+    """Writes each extracted file into the repository's knowledge base directory, keeping its relative path."""
+    kb_dir = KNOWLEDGE_BASE / repo_name
+    kb_dir.mkdir(parents=True, exist_ok=True)
+    for relative_path, content in extracted_data.items():
+        target = kb_dir / relative_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with open(target, 'w', encoding='utf-8') as f:
+            f.write(content)
+    logging.info(f"Stored extracted data from {repo_name} to knowledge base.")
+
+
+def store_analysis(repo_name, knowledge_data):
+    """Stores the analyzed repository structure as a single JSON file."""
     kb_dir = KNOWLEDGE_BASE / repo_name
     kb_dir.mkdir(parents=True, exist_ok=True)
 
@@ -132,7 +166,7 @@ def store_to_knowledge_base(repo_name, knowledge_data):
         logging.error(f"Failed to write knowledge base for {repo_name}: {e}")
 
 def main(repo_urls, config_path="config.yaml", summarize=False, use_tissudb=False, tissudb_host=None, tissudb_port=None):
-    """Main logic for cloning, analyzing, and storing information."""
+    """Main logic for cloning, extracting, analyzing, and storing information."""
     # Load and apply configuration
     config_data = load_config(config_path)
     apply_config(config_data)
@@ -160,18 +194,20 @@ def main(repo_urls, config_path="config.yaml", summarize=False, use_tissudb=Fals
         for url in repo_urls:
             path = clone_repo(url, REPO_CACHE)
             if path:
-                analysis_data = analyze_repository(path)
-                if analysis_data:
-                    # Store analysis to knowledge base
-                    store_to_knowledge_base(path.name, analysis_data)
+                extracted = extract_key_info(path)
+                if extracted:
+                    store_to_knowledge_base(path.name, extracted)
+                    analysis_data = analyze_repository(path)
+                    store_analysis(path.name, analysis_data)
 
                     # Store to TissuDB if enabled
                     if connector:
                         logging.info(f"Storing knowledge for {path.name} in TissuDB.")
-                        # Adapt data for TissuDB if necessary
-                        tissu_data = analysis_data.copy()
+                        tissu_data = dict(analysis_data, files=extracted)
                         tissu_data['timestamp'] = datetime.utcnow().isoformat()
                         connector.store_knowledge(tissu_data)
+                else:
+                    logging.info(f"No target files found in {path.name}; nothing stored.")
     finally:
         if connector:
             connector.disconnect()
@@ -221,9 +257,8 @@ if __name__ == "__main__":
             i += 1
 
         if not repo_urls:
-            logging.info("No repository URLs provided. Running with default test repository.")
-            print("No repository URLs provided. Running with default test repository.")
-            repo_urls = ["../quanta_ethos"]
+            print("Usage: python3 scripts/quanta_glia.py [--config FILE] <repo_url_or_path> [...]", file=sys.stderr)
+            sys.exit(1)
 
         main(
             repo_urls,

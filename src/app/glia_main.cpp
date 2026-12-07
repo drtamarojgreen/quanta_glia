@@ -88,13 +88,11 @@ int main(int argc, char** argv) {
     Config appCfg;
     appCfg.load("config.yaml");
 
-    if (!std::filesystem::exists(appCfg.rulesPath)) {
-        appCfg.rulesPath = glia::util::findRulesXml();
-    }
+    const std::string rulesPath = glia::util::findRulesXml();
 
     CommandRegistry registry;
-    auto metaList = CommandLoader::loadFromXml(appCfg.rulesPath);
-    auto globals = CommandLoader::loadGlobals(appCfg.rulesPath);
+    auto metaList = CommandLoader::loadFromXml(rulesPath);
+    auto globals = CommandLoader::loadGlobals(rulesPath);
     Translator::load(globals.uiStrings);
     State::load(appCfg.statePath);
     BenchmarkTimer::stop("boot");
@@ -126,6 +124,7 @@ int main(int argc, char** argv) {
     glia::core::CommandResult result;
     if (cmd) {
         State::set("last_cmd", cmdName);
+        cmd->setOptions(parser.getOptions());
         result = cmd->execute(pos);
         State::save(appCfg.statePath);
     } else if (cmdName == "help") {
@@ -137,6 +136,9 @@ int main(int argc, char** argv) {
         result = {glia::core::ExitCode::Success, Translator::t("msg_done")};
     } else {
         std::cerr << Translator::t("msg_error") << ": " << cmdName << "\n";
+        if (!std::filesystem::exists(rulesPath)) {
+            std::cerr << "No rules found at " << rulesPath << ". Build glia to install them.\n";
+        }
         result = {glia::core::ExitCode::UsageError, ""};
     }
 

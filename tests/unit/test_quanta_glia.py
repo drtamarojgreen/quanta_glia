@@ -60,13 +60,26 @@ section2:
         # To make it independent, we could patch it here.
         with patch('quanta_glia.TARGET_TOPICS', ["README", "LICENSE", "CONTRIBUTING"]):
             extracted_data = quanta_glia.extract_key_info(self.test_dir)
-            self.assertIn("README.md", extracted_data)
-            self.assertEqual(extracted_data["README.md"], "This is a test readme.")
-            self.assertIn("LICENSE", extracted_data)
+            # Keys are relative paths, so a nested file never replaces a top-level one.
+            self.assertEqual(extracted_data["README.md"], "This is a readme file.")
+            self.assertEqual(extracted_data["local_repo_src/README.md"], "This is a test readme.")
             self.assertEqual(extracted_data["LICENSE"], "This is a license file.")
-            self.assertIn("CONTRIBUTING.md", extracted_data)
-            self.assertEqual(extracted_data["CONTRIBUTING.md"], "How to contribute.")
+            self.assertEqual(extracted_data["docs/CONTRIBUTING.md"], "How to contribute.")
             self.assertNotIn("some_other_file.txt", extracted_data)
+            self.assertNotIn("local_repo_src/a_file.txt", extracted_data)
+
+    def test_extract_key_info_skips_git_metadata(self):
+        (self.test_dir / ".git").mkdir()
+        (self.test_dir / ".git" / "README").write_text("git internals")
+        with patch('quanta_glia.TARGET_TOPICS', ["README"]):
+            self.assertNotIn(".git/README", quanta_glia.extract_key_info(self.test_dir))
+
+    def test_store_keeps_relative_paths(self):
+        extracted_data = {"README.md": "top", "sub/dir/README.md": "nested"}
+        with patch('quanta_glia.KNOWLEDGE_BASE', self.kb_dir):
+            quanta_glia.store_to_knowledge_base("nested_repo", extracted_data)
+        self.assertEqual((self.kb_dir / "nested_repo" / "README.md").read_text(), "top")
+        self.assertEqual((self.kb_dir / "nested_repo" / "sub" / "dir" / "README.md").read_text(), "nested")
 
     def test_load_config(self):
         """Test that the simple YAML config is loaded correctly."""
@@ -135,11 +148,11 @@ section2:
         # Create a directory and a file within the cache to be pruned
         dir_to_prune = self.cache_dir / "repo_to_prune"
         dir_to_prune.mkdir()
-        (dir_to_prune / "file.txt").write_text(" "delete" me")
+        (dir_to_prune / "file.txt").write_text("delete me")
 
         # Create a loose file in the cache, which should NOT be pruned
         loose_file = self.cache_dir / "loose_file.txt"
-        loose_file.write_text("do not  "delete" me")
+        loose_file.write_text("do not delete me")
 
         with patch('quanta_glia.REPO_CACHE', self.cache_dir):
             quanta_glia.prune_cache(self.cache_dir)

@@ -67,6 +67,32 @@ void workflow_commands_verification() {
     std::cout << "workflow_archive_dated_dir = "
               << fs::exists(fs::path(GliaPaths::archiveDir()) / (Archiver::today() + "-1") / "workflow.md") << std::endl;
 
+    // Repository task list, cloned from a local origin into a scratch directory
+    fs::path origin = home / "origins" / "sddrepo", scratch = home / "scratch", before = fs::current_path();
+    fs::create_directories(origin);
+    fs::create_directories(scratch);
+    std::ofstream(origin / "f.txt") << "one\n";
+    std::string git = "git -C '" + origin.string() + "' -c user.name=t -c user.email=t@t ";
+    std::string setup = "git init -q '" + origin.string() + "' && " + git + "add . && " + git + "commit -qm one";
+    std::cout << "workflow_repo_origin_ready = " << (std::system(setup.c_str()) == 0) << std::endl;
+    fs::current_path(scratch);
+    WorkflowCommand repoCmd;
+    std::istringstream repoIn("");
+    std::ostringstream repoOut;
+    repoCmd.setStreams(&repoIn, &repoOut);
+    repoCmd.setOptions({{"--repo", origin.string()}});
+    std::cout << "workflow_repo_code = " << code(repoCmd.execute({"workflow"})) << std::endl;
+    std::cout << "workflow_repo_cloned = " << fs::exists(scratch / "workspace" / "sddrepo" / ".git") << std::endl;
+    std::string repoMd = slurp(GliaPaths::repoWorkflowFile("sddrepo", RepoTemplates::defaultName()));
+    std::cout << "workflow_repo_list_custom = "
+              << (repoMd.find("sddrepo") != std::string::npos && repoMd.find('{') == std::string::npos) << std::endl;
+    repoCmd.setOptions({{"--repo", "sddrepo"}, {"--commit", "HEAD"}, {"--template", "merge"}});
+    std::cout << "workflow_repo_pin_code = " << code(repoCmd.execute({"workflow"})) << std::endl;
+    std::cout << "workflow_repo_pin_branch = "
+              << slurp(scratch / "workspace" / "sddrepo" / ".git" / "HEAD").rfind("ref: refs/heads/glia/merge-", 0) + 1 << std::endl;
+    std::cout << "workflow_repo_templates = " << RepoTemplates::names().size() << std::endl;
+    fs::current_path(before);
+
     // Taskbox
     fs::path a = home / "one" / "out.txt", b = home / "two" / "out.txt";
     fs::create_directories(a.parent_path()); fs::create_directories(b.parent_path());

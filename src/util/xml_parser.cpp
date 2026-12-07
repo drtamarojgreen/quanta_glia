@@ -9,6 +9,7 @@ namespace glia::util {
 std::shared_ptr<XmlNode> XmlParser::parse(const std::string& path) {
     std::ifstream file(path);
     if (!file.is_open()) {
+        if (path.empty() || path[0] == '/') return nullptr;
         file.open("../" + path);
         if (!file.is_open()) return nullptr;
     }
@@ -83,12 +84,14 @@ std::shared_ptr<XmlNode> XmlParser::parseElement(const std::string& xml, size_t&
 }
 
 std::string XmlParser::decodeEntities(std::string s) {
-    size_t pos = 0;
-    while ((pos = s.find("&amp;", pos)) != std::string::npos) { s.replace(pos, 5, "&"); pos += 1; }
-    pos = 0;
-    while ((pos = s.find("&lt;", pos)) != std::string::npos) { s.replace(pos, 4, "<"); pos += 1; }
-    pos = 0;
-    while ((pos = s.find("&gt;", pos)) != std::string::npos) { s.replace(pos, 4, ">"); pos += 1; }
+    // &amp; goes last so that "&amp;lt;" decodes to the literal text "&lt;".
+    const std::pair<const char*, const char*> entities[] = {
+        {"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", "\""}, {"&apos;", "'"}, {"&amp;", "&"}};
+    for (const auto& [entity, text] : entities) {
+        const std::string from = entity;
+        for (size_t pos = s.find(from); pos != std::string::npos; pos = s.find(from, pos + 1))
+            s.replace(pos, from.size(), text);
+    }
     return s;
 }
 

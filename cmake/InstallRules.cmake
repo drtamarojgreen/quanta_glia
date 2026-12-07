@@ -1,0 +1,28 @@
+# Copies the project's rules.xml to $GLIA_HOME (default ~/.glia), where glia reads it.
+# Run by the build. A different existing copy is kept as rules.xml.bak.
+# Usage: cmake -DSOURCE=<source rules.xml> -P cmake/InstallRules.cmake
+if(NOT "$ENV{GLIA_HOME}" STREQUAL "")
+    set(home "$ENV{GLIA_HOME}")
+elseif(NOT "$ENV{HOME}" STREQUAL "")
+    set(home "$ENV{HOME}/.glia")
+else()
+    set(home "$ENV{USERPROFILE}/.glia")
+endif()
+string(REGEX REPLACE "^~" "$ENV{HOME}" home "${home}")
+set(dest "${home}/rules.xml")
+
+file(MAKE_DIRECTORY "${home}")
+if(EXISTS "${dest}")
+    execute_process(COMMAND ${CMAKE_COMMAND} -E compare_files "${SOURCE}" "${dest}" RESULT_VARIABLE differs OUTPUT_QUIET ERROR_QUIET)
+    if(NOT differs)
+        return()
+    endif()
+    execute_process(COMMAND ${CMAKE_COMMAND} -E copy "${dest}" "${dest}.bak")
+    message(STATUS "Updated ${dest} (previous copy saved as ${dest}.bak)")
+else()
+    message(STATUS "Installed ${dest}")
+endif()
+execute_process(COMMAND ${CMAKE_COMMAND} -E copy "${SOURCE}" "${dest}" RESULT_VARIABLE failed)
+if(failed)
+    message(FATAL_ERROR "Unable to write ${dest}")
+endif()

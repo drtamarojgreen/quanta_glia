@@ -1,5 +1,6 @@
 #include "glia_discovery_cmds.h"
 #include "../util/translator.h"
+#include "../util/fs_utils.h"
 #include "../util/shell_utils.h"
 #include <iostream>
 #include <filesystem>
@@ -31,7 +32,7 @@ glia::core::CommandResult DiscoverCommand::execute(const std::vector<std::string
 }
 
 glia::core::CommandResult GateCheckCommand::execute(const std::vector<std::string>& args) {
-    bool interpretation = fs::exists("data/rules.xml");
+    bool interpretation = fs::exists(glia::util::findRulesXml());
     bool constraint = fs::exists("RESTRICTIONS.md") && fs::file_size("RESTRICTIONS.md") > 0;
     bool tool = exec("git --version").exitCode == 0 &&
                 exec("cmake --version").exitCode == 0 &&

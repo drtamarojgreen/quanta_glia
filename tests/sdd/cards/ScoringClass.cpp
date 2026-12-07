@@ -5,6 +5,7 @@
 #include <vector>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include "app/glia_score_cmds.h"
 #include "app/command_loader.h"
 
@@ -43,14 +44,26 @@ void scoring_verification() {
             break;
         }
     }
-    std::cout << "--- Initial Scoring ---" << std::endl;
-    // Use high threshold to ensure action is STABLE
-    scoreMeta.params["violation_threshold"] = "1000";
-    scoreMeta.params["multiplier"] = "1.0";
-    scoreCmd.configure(scoreMeta);
+    // Runs the command with the same settings as "glia score", returning its violation count.
+    auto runScore = [&](int* code) {
+        std::stringstream captured;
+        auto* original = std::cout.rdbuf(captured.rdbuf());
+        auto result = scoreCmd.execute({"score"});
+        std::cout.rdbuf(original);
+        std::cout << captured.str();
+        if (code) *code = static_cast<int>(result.code);
+        int violations = -1;
+        std::string line;
+        while (std::getline(captured, line)) {
+            if (line.rfind("VIOLATIONS = ", 0) == 0) violations = std::stoi(line.substr(13));
+        }
+        return violations;
+    };
 
-    auto scoreRes = scoreCmd.execute({"score"});
-    std::cout << "score_execution_code = " << static_cast<int>(scoreRes.code) << std::endl;
+    std::cout << "--- Initial Scoring ---" << std::endl;
+    int scoreCode = -1;
+    const int initialViolations = runScore(&scoreCode);
+    std::cout << "score_execution_code = " << scoreCode << std::endl;
 
     // Test Penalty Trigger: Fallback Logic
     fs::path fbackFile = "src/fback_logic_test.cpp";
@@ -65,7 +78,8 @@ void scoring_verification() {
     out2.close();
 
     std::cout << "--- Penalty Verification (2 Violations Expected) ---" << std::endl;
-    scoreCmd.execute({"score"});
+    const int penaltyViolations = runScore(nullptr);
+    std::cout << "score_penalty_violation_delta = " << penaltyViolations - initialViolations << std::endl;
 
     fs::remove(fbackFile);
     fs::remove(lazyFile);

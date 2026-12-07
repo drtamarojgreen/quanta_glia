@@ -1,7 +1,7 @@
 """
 This module provides tools for creating research topics and evaluation points
-for the research integration framework. It includes a placeholder for connecting
-to a Large Language Model (LLM).
+for the research integration framework, using the client from research_utils to
+get answers from a Large Language Model (LLM).
 """
 import logging
 import json

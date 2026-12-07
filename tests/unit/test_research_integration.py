@@ -50,54 +50,54 @@ class TestEvaluators(unittest.TestCase):
                 ok, _, _, _ = evaluators.run_evaluation_point(answer, point)
                 self.assertEqual(ok, expected)
 
-    # Commenting out tests for unimplemented validators
-    # def test_embedding_validator(self):
-    #     with patch.object(research_utils, "embedding_similarity", return_value=0.85) as mock_similarity:
-    #         with patch.object(research_utils, "_SENTENCE_TRANSFORMERS_AVAILABLE", True):
-    #             point = {"type": "embedding", "params": {"target": "any", "threshold": 0.8}}
-    #             ok, note, _, _ = evaluators.run_evaluation_point("some text", point)
-    #             self.assertTrue(ok)
-    #             self.assertIn("sim=0.850", note)
+    def test_embedding_validator(self):
+        with patch.object(research_utils, "embedding_similarity", return_value=0.85) as mock_similarity:
+            with patch.object(research_utils, "_SENTENCE_TRANSFORMERS_AVAILABLE", True):
+                point = {"type": "embedding", "params": {"target": "any", "threshold": 0.8}}
+                ok, note, _, _ = evaluators.run_evaluation_point("some text", point)
+                self.assertTrue(ok)
+                self.assertIn("sim=0.850", note)
 
-    #             point_fail = {"type": "embedding", "params": {"target": "any", "threshold": 0.9}}
-    #             ok, _, _, _ = evaluators.run_evaluation_point("some text", point_fail)
-    #             self.assertFalse(ok)
+                point_fail = {"type": "embedding", "params": {"target": "any", "threshold": 0.9}}
+                ok, _, _, _ = evaluators.run_evaluation_point("some text", point_fail)
+                self.assertFalse(ok)
 
-    # def test_embedding_validator_not_installed(self):
-    #     with patch.object(research_utils, "_SENTENCE_TRANSFORMERS_AVAILABLE", False):
-    #         point = {"type": "embedding", "params": {"target": "any", "threshold": 0.8}}
-    #         ok, note, _, _ = evaluators.run_evaluation_point("some text", point)
-    #         self.assertFalse(ok)
-    #         self.assertEqual(note, "sentence-transformers not installed")
+    def test_embedding_validator_not_installed(self):
+        with patch.object(research_utils, "_SENTENCE_TRANSFORMERS_AVAILABLE", False):
+            point = {"type": "embedding", "params": {"target": "any", "threshold": 0.8}}
+            ok, note, _, _ = evaluators.run_evaluation_point("some text", point)
+            self.assertFalse(ok)
+            self.assertEqual(note, "sentence-transformers not installed")
 
-    # def test_json_schema_validator(self):
-    #     user_schema = self._get_user_schema()
-    #     with patch.object(research_utils, "jsonschema", __import__("jsonschema")):
-    #         # Valid case
-    #         point = {"type": "json_schema", "params": {"schema": user_schema}}
-    #         answer = '{"user_id": 123, "user_name": "test"}'
-    #         ok, note, _, _ = evaluators.run_evaluation_point(answer, point)
-    #         self.assertTrue(ok)
-    #         self.assertEqual(note, "json schema valid")
+    @unittest.skipIf(research_utils.jsonschema is None, "jsonschema not installed")
+    def test_json_schema_validator(self):
+        user_schema = self._get_user_schema()
+        with patch.object(research_utils, "jsonschema", __import__("jsonschema")):
+            # Valid case
+            point = {"type": "json_schema", "params": {"schema": user_schema}}
+            answer = '{"user_id": 123, "user_name": "test"}'
+            ok, note, _, _ = evaluators.run_evaluation_point(answer, point)
+            self.assertTrue(ok)
+            self.assertEqual(note, "json schema valid")
 
-    #         # Invalid JSON
-    #         answer_invalid_json = "{'user_id': 123}"
-    #         ok, note, _, _ = evaluators.run_evaluation_point(answer_invalid_json, point)
-    #         self.assertFalse(ok)
-    #         self.assertIn("invalid json", note)
+            # Invalid JSON
+            answer_invalid_json = "{'user_id': 123}"
+            ok, note, _, _ = evaluators.run_evaluation_point(answer_invalid_json, point)
+            self.assertFalse(ok)
+            self.assertIn("invalid json", note)
 
-    #         # Fails schema validation
-    #         answer_bad_schema = '{"user_id": 123}'
-    #         ok, note, _, _ = evaluators.run_evaluation_point(answer_bad_schema, point)
-    #         self.assertFalse(ok)
-    #         self.assertIn("schema validation failed", note)
+            # Fails schema validation
+            answer_bad_schema = '{"user_id": 123}'
+            ok, note, _, _ = evaluators.run_evaluation_point(answer_bad_schema, point)
+            self.assertFalse(ok)
+            self.assertIn("schema validation failed", note)
 
-    # def test_json_schema_validator_not_installed(self):
-    #     with patch.object(research_utils, "jsonschema", None):
-    #         point = {"type": "json_schema", "params": {"schema": {}}}
-    #         ok, note, _, _ = evaluators.run_evaluation_point("{}", point)
-    #         self.assertFalse(ok)
-    #         self.assertEqual(note, "jsonschema not installed")
+    def test_json_schema_validator_not_installed(self):
+        with patch.object(research_utils, "jsonschema", None):
+            point = {"type": "json_schema", "params": {"schema": {}}}
+            ok, note, _, _ = evaluators.run_evaluation_point("{}", point)
+            self.assertFalse(ok)
+            self.assertEqual(note, "jsonschema not installed")
 
     def test_citation_validator(self):
         test_cases = [

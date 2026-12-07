@@ -9,15 +9,26 @@ namespace glia::app {
 
 class RestrictionsCommand : public Command {
 public:
-    std::string name() const override { return m_meta.name; }
-    std::string description() const override { return m_meta.description; }
     glia::core::CommandResult execute(const std::vector<std::string>& args) override;
+};
+
+struct ScoreResult {
+    long long signal = 0;
+    double noise = 0;
+    int violations = 0;
+    int bypassed = 0;
+    int unusedBypasses = 0;
+    std::vector<std::string> invalidBypasses;
+    double healthIndex = 0;
+    double signalNoiseRatio = 0;
+    double finalScore = 0;
+    std::string action;
 };
 
 class ScoreCommand : public Command {
 public:
-    std::string name() const override { return m_meta.name; }
-    std::string description() const override { return m_meta.description; }
+    // Measures the repository without printing, for callers such as the dashboard.
+    ScoreResult compute() const;
     glia::core::CommandResult execute(const std::vector<std::string>& args) override;
 };
 

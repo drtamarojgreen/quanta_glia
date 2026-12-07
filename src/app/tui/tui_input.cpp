@@ -4,10 +4,11 @@ namespace glia::app {
 
 KeyMapper::KeyMapper() {
     m_bindings["q"] = "quit";
+    m_bindings["Q"] = "quit";
     m_bindings["1"] = "view_dashboard";
     m_bindings["2"] = "view_workspace";
     m_bindings["3"] = "view_notifications";
-    m_bindings["p"] = "open_palette";
+    m_bindings["P"] = "open_palette";
     m_bindings[":"] = "open_palette";
     m_bindings["t"] = "view_tenant";
     m_bindings["T"] = "switch_theme";

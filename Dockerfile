@@ -14,21 +14,18 @@ COPY . .
 # Add the app directory to the python path
 ENV PYTHONPATH=/app
 
-# Use a build-time argument for the GitHub user, with a default value
-ARG GH_USER="drtamarojgreen"
+# Repositories to clone into workspace/, as space-separated URLs:
+#   docker build --build-arg REPOS="https://github.com/org/one.git https://github.com/org/two.git" .
+ARG REPOS=""
 
-# Create the workspace directory and clone all required sibling repositories
-# as defined in the project's bootstrap.sh script.
-RUN REPOS="prismquanta quanta_dorsa quanta_ethos quanta_porto quanta_sensa quanta_synapse quanta_tissu quanta_memora quanta_serene quanta_cogno quanta_retina quanta_pulsa quanta_lista quanta_alarma quanta_cerebra" && \
-    mkdir -p workspace && \
+RUN mkdir -p workspace && \
     cd workspace && \
     for repo in $REPOS; do \
         echo "Cloning ${repo}..." && \
-        git clone --depth 1 "https://github.com/${GH_USER}/${repo}.git"; \
+        git clone --depth 1 "$repo" || exit 1; \
     done
 
-# Sets the default command for the container.
-# The script can be run with arguments pointing to local paths inside the container.
-# For example:
-# python3 scripts/quanta_glia.py workspace/quanta_ethos
+# Sets the default command for the container. With no repositories it prints its usage.
+# Pass a URL or a local path inside the container to run it:
+#   docker run <image> python3 scripts/quanta_glia.py workspace/project
 CMD ["python3", "scripts/quanta_glia.py"]

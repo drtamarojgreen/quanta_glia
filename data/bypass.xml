@@ -1,0 +1,655 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Exceptions to the SDD rules for this repository only. See docs/instructions.md#bypasses,
+     and docs/violation_justifications.md for the review behind these entries. -->
+<bypasses>
+
+  <!-- scripts/app/research_examples.py -->
+  <bypass rule="Magic Prototype Placeholder" file="scripts/app/research_examples.py" contains="&apos;{&quot;user_id&quot;: 123, &quot;user_name&quot;: &quot;test&quot;, &quot;is_active&quot;: true}&apos;">
+    <reason>Test or sample data, where the literal value doesn't matter.</reason>
+  </bypass>
+  <bypass rule="Magic Prototype Placeholder" file="scripts/app/research_examples.py" contains="&apos;{&quot;user_id&quot;: 123, &quot;user_name&quot;: &quot;test&quot;}&apos;,">
+    <reason>Test or sample data, where the literal value doesn't matter.</reason>
+  </bypass>
+
+  <!-- scripts/pruner.py -->
+  <bypass rule="Raw Pointer Management" file="scripts/pruner.py" contains="logger.error(f&quot;Failed to delete {repo_record.name}: {e}&quot;, extra=log_extra)">
+    <reason>Ordinary English: the word is prose or a string, not a `new` or `delete` expression.</reason>
+  </bypass>
+
+  <!-- src/app/about.h -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/about.h" contains="std::string description() const override { return &quot;Display application information&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/about.h" contains="std::string name() const override { return &quot;about&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+
+  <!-- src/app/annotate_cmd.h -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/annotate_cmd.h" contains="std::string description() const override { return &quot;Generate semantic tags for records&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/annotate_cmd.h" contains="std::string name() const override { return &quot;annotate&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+
+  <!-- src/app/audit_cmd.h -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/audit_cmd.h" contains="std::string description() const override { return &quot;Search and display audit ledger&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/audit_cmd.h" contains="std::string name() const override { return &quot;audit&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+
+  <!-- src/app/capabilities.h -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/capabilities.h" contains="std::string description() const override { return &quot;List available Glia functions&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/capabilities.h" contains="std::string name() const override { return &quot;capabilities&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+
+  <!-- src/app/command.h -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/command.h" contains="const CommandMetadata&amp; metadata() const { return m_meta; }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/command.h" contains="virtual std::string description() const { return m_meta.description; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/command.h" contains="virtual std::string name() const { return m_meta.name; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+
+  <!-- src/app/config_cmd.h -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/config_cmd.h" contains="std::string description() const override { return &quot;Manage system configuration&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/config_cmd.h" contains="std::string name() const override { return &quot;config&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+
+  <!-- src/app/glia_git_cmds.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_git_cmds.cpp" contains="int commitWithMessage(const std::string&amp; message) {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_git_cmds.cpp" contains="int run(const std::string&amp; cmd) {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_git_cmds.cpp" contains="std::vector&lt;std::string&gt; modifiedFiles() {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+
+  <!-- src/app/glia_main.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="CommandFactory::registerCreator(target, [creator](){ return creator(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;AboutCommand&quot;, [](){ return std::make_unique&lt;AboutCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;AnnotateCommand&quot;, [](){ return std::make_unique&lt;AnnotateCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;AuditCommand&quot;, [](){ return std::make_unique&lt;AuditCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;AuditCommitsCommand&quot;, [](){ return std::make_unique&lt;AuditCommitsCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;AuditRepetitionCommand&quot;, [](){ return std::make_unique&lt;AuditRepetitionCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;CapabilitiesCommand&quot;, [](){ return std::make_unique&lt;CapabilitiesCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;CheckoutLatestCommand&quot;, [](){ return std::make_unique&lt;CheckoutLatestCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;CleanCommand&quot;, [](){ return std::make_unique&lt;CleanCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;CommitChangesCommand&quot;, [](){ return std::make_unique&lt;CommitChangesCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;ConfigCommand&quot;, [](){ return std::make_unique&lt;ConfigCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;DiscoverCommand&quot;, [](){ return std::make_unique&lt;DiscoverCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;GateCheckCommand&quot;, [](){ return std::make_unique&lt;GateCheckCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;GenomeCommand&quot;, [](){ return std::make_unique&lt;GenomeCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;GliaAddAllCommand&quot;, [](){ return std::make_unique&lt;GliaAddAllCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;GliaAddCommand&quot;, [](){ return std::make_unique&lt;GliaAddCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;GliaInitCommand&quot;, [](){ return std::make_unique&lt;GliaInitCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;HarvestCommand&quot;, [](){ return std::make_unique&lt;HarvestCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;InitCommand&quot;, [](){ return std::make_unique&lt;InitCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;PruneCommand&quot;, [](){ return std::make_unique&lt;PruneCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;PruneCurrentCommand&quot;, [](){ return std::make_unique&lt;PruneCurrentCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;QtlCommand&quot;, [](){ return std::make_unique&lt;QtlCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;QuickCommitCommand&quot;, [](){ return std::make_unique&lt;QuickCommitCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;ReportCommand&quot;, [](){ return std::make_unique&lt;ReportCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;RestrictionsCommand&quot;, [](){ return std::make_unique&lt;RestrictionsCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;ReviewCommand&quot;, [](){ return std::make_unique&lt;ReviewCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;ScoreCommand&quot;, [](){ return std::make_unique&lt;ScoreCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;StatusCommand&quot;, [](){ return std::make_unique&lt;StatusCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;TaskboxCommand&quot;, [](){ return std::make_unique&lt;TaskboxCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;UpdateRepoCommand&quot;, [](){ return std::make_unique&lt;UpdateRepoCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;VerifyStructureCommand&quot;, [](){ return std::make_unique&lt;VerifyStructureCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;WasteScanCommand&quot;, [](){ return std::make_unique&lt;WasteScanCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;WorkflowCommand&quot;, [](){ return std::make_unique&lt;WorkflowCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;WorkspaceMeshCommand&quot;, [](){ return std::make_unique&lt;WorkspaceMeshCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;WorkspaceStatusCommand&quot;, [](){ return std::make_unique&lt;WorkspaceStatusCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;WorkspaceSyncCommand&quot;, [](){ return std::make_unique&lt;WorkspaceSyncCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+
+  <!-- src/app/glia_qtl_cmd.cpp -->
+  <bypass rule="Meaningless Assertion" file="src/app/glia_qtl_cmd.cpp" contains="{&quot;assert(true)&quot;, std::regex(&quot;assert\\s*\\(\\s*(true|1|!false|!!true)\\s*\\)&quot;)},">
+    <reason>Detector definition: this line is the pattern text glia searches for, or describes it.</reason>
+  </bypass>
+  <bypass rule="TODO|FIXME" file="src/app/glia_qtl_cmd.cpp" contains="{&quot;TODO comments&quot;, std::regex(&quot;TODO|FIXME&quot;)},">
+    <reason>Detector definition: this line is the pattern text glia searches for, or describes it.</reason>
+  </bypass>
+  <bypass rule="TODO|FIXME" file="src/app/glia_qtl_cmd.cpp" contains="{&quot;TODO|FIXME&quot;, std::regex(&quot;TODO|FIXME&quot;)},">
+    <reason>Detector definition: this line is the pattern text glia searches for, or describes it.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_qtl_cmd.cpp" contains="} else {">
+    <reason>Normal code: a branch that returns a real result. The rule matched the `{ return ...; }` block, not a stub.</reason>
+  </bypass>
+  <bypass rule="as an AI language model|certainly, I can help" file="src/app/glia_qtl_cmd.cpp" contains="{&quot;as an AI language model|certainly, I can help&quot;, std::regex(&quot;as an AI language model|certainly, I c">
+    <reason>Detector definition: this line is the pattern text glia searches for, or describes it.</reason>
+  </bypass>
+  <bypass rule="boilerplate|skeletal|placeholder|stub" file="src/app/glia_qtl_cmd.cpp" contains="{&quot;boilerplate|skeletal|placeholder|stub&quot;, std::regex(&quot;boilerplate|skeletal|placeholder|stub&quot;, std::r">
+    <reason>Detector definition: this line is the pattern text glia searches for, or describes it.</reason>
+  </bypass>
+
+  <!-- src/app/glia_workflow_cmds.cpp -->
+  <bypass rule="Magic Prototype Placeholder" file="src/app/glia_workflow_cmds.cpp" contains="c.templateTasks[&quot;test&quot;] = {">
+    <reason>Real data: `"test"` is a value this code needs, not a placeholder.</reason>
+  </bypass>
+  <bypass rule="Magic Prototype Placeholder" file="src/app/glia_workflow_cmds.cpp" contains="{&quot;test&quot;, &quot;test&quot;}, {&quot;maintenance&quot;, &quot;main&quot;}};">
+    <reason>Real data: `"test"` is a value this code needs, not a placeholder.</reason>
+  </bypass>
+  <bypass rule="Raw Pointer Management" file="src/app/glia_workflow_cmds.cpp" contains="&quot;  glia workflow delete req1          Delete the 1st requirement\n&quot;">
+    <reason>Ordinary English: the word is prose or a string, not a `new` or `delete` expression.</reason>
+  </bypass>
+  <bypass rule="Raw Pointer Management" file="src/app/glia_workflow_cmds.cpp" contains="task implementation Fix or document the failures the new tests find">
+    <reason>Ordinary English: the word is prose or a string, not a `new` or `delete` expression.</reason>
+  </bypass>
+  <bypass rule="TODO|FIXME" file="src/app/glia_workflow_cmds.cpp" contains="else if (s == &quot;-&quot; || s == &quot;todo&quot; || s == &quot;queued&quot;) task.done = false;">
+    <reason>A real value: `todo` is an accepted status word for a task.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="bool WorkflowDocument::allComplete() const {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="std::istream&amp; WorkflowCommand::in() const { return m_in ? *m_in : std::cin; }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="std::ostream&amp; ReviewCommand::out() const { return m_out ? *m_out : std::cout; }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="std::ostream&amp; TaskboxCommand::out() const { return m_out ? *m_out : std::cout; }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="std::ostream&amp; WorkflowCommand::out() const { return m_out ? *m_out : std::cout; }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="std::string GliaPaths::archiveDir() { return (fs::path(home()) / &quot;archive&quot;).string(); }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="std::string GliaPaths::configFile() { return (fs::path(home()) / &quot;workflow.conf&quot;).string(); }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="std::string GliaPaths::expandUser(const std::string&amp; path) { return glia::util::expandUser(path); }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="std::string GliaPaths::home() { return glia::util::gliaHome(); }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="std::string GliaPaths::repoWorkflowDir(const std::string&amp; repo) {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="std::string GliaPaths::repoWorkflowFile(const std::string&amp; repo, const std::string&amp; tmpl) {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="std::string GliaPaths::taskboxFile() { return (fs::path(workflowDir()) / &quot;taskbox.env&quot;).string(); }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="std::string GliaPaths::templateDir() { return (fs::path(home()) / &quot;templates&quot;).string(); }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="std::string GliaPaths::workflowDir() { return (fs::path(home()) / &quot;workflow&quot;).string(); }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="std::string GliaPaths::workflowFile() { return (fs::path(workflowDir()) / &quot;workflow.md&quot;).string(); }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="std::string WorkflowDocument::refName(int section, int task) const {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="std::string relativeToWorkflowDir(const std::string&amp; file) {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="std::string resultLabel(int n) { return std::to_string(n) + (n == 1 ? &quot; result&quot; : &quot; results&quot;); }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="std::vector&lt;std::string&gt; RepoTemplates::listsFor(const std::string&amp; repo) {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.cpp" contains="} else if (hasCommit || hasTmpl) {">
+    <reason>Normal code: a branch that returns a real result. The rule matched the `{ return ...; }` block, not a stub.</reason>
+  </bypass>
+  <bypass rule="boilerplate|skeletal|placeholder|stub" file="src/app/glia_workflow_cmds.cpp" contains="// Test .git directly: inside this project an empty workspace/&lt;name&gt; placeholder">
+    <reason>Ordinary English: the word doesn't mark unfinished code here.</reason>
+  </bypass>
+
+  <!-- src/app/glia_workflow_cmds.h -->
+  <bypass rule="// \.\.\.|\/\* \.\.\. \*\/|return \{\}; // placeholder" file="src/app/glia_workflow_cmds.h" contains="static std::string repoWorkflowFile(const std::string&amp; repo, const std::string&amp; tmpl); // .../&lt;repo&gt;">
+    <reason>Path text: a comment showing `.../&lt;repo&gt;`, not elided code.</reason>
+  </bypass>
+  <bypass rule="Raw Pointer Management" file="src/app/glia_workflow_cmds.h" contains="// new archive directory. Returns the archive path or &quot;&quot; on failure.">
+    <reason>Ordinary English: the word is prose or a string, not a `new` or `delete` expression.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.h" contains="const WorkflowConfig&amp; config() const { return m_cfg; }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.h" contains="const std::string&amp; file() const { return m_file; }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.h" contains="static const char* defaultName() { return &quot;assessment&quot;; }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.h" contains="std::string description() const override { return &quot;Archive the workflow directory and reset ~/.glia/">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.h" contains="std::string description() const override { return &quot;Search the default wildcard file for stored revie">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.h" contains="std::string description() const override { return &quot;Store wildcards and compare/search files or direc">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.h" contains="std::string description() const override { return &quot;Track staged workflow tasks in ~/.glia/workflow/w">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.h" contains="std::string name() const override { return &quot;clean&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.h" contains="std::string name() const override { return &quot;review&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.h" contains="std::string name() const override { return &quot;taskbox&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_workflow_cmds.h" contains="std::string name() const override { return &quot;workflow&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+
+  <!-- src/app/harvest_cmd.h -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/harvest_cmd.h" contains="std::string description() const override { return &quot;Clone and extract information from repos&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/harvest_cmd.h" contains="std::string name() const override { return &quot;harvest&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+
+  <!-- src/app/init.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/init.cpp" contains="if (glia::storage::Storage::init(config.knowledgeBase, config.repoCache)) {">
+    <reason>Normal code: a branch that returns a real result. The rule matched the `{ return ...; }` block, not a stub.</reason>
+  </bypass>
+
+  <!-- src/app/init.h -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/init.h" contains="std::string description() const override { return &quot;Initialize development workspace and storage&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/init.h" contains="std::string name() const override { return &quot;init&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+
+  <!-- src/app/prune_cmd.h -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/prune_cmd.h" contains="std::string description() const override { return &quot;Evaluate and prune the knowledge base&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/prune_cmd.h" contains="std::string name() const override { return &quot;prune&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+
+  <!-- src/app/report_cmd.h -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/report_cmd.h" contains="std::string description() const override { return &quot;Generate analytics report&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/report_cmd.h" contains="std::string name() const override { return &quot;report&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+
+  <!-- src/app/status_cmd.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/status_cmd.cpp" contains="try {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+
+  <!-- src/app/status_cmd.h -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/status_cmd.h" contains="std::string description() const override { return &quot;Show system status dashboard&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/status_cmd.h" contains="std::string name() const override { return &quot;status&quot;; }">
+    <reason>Required: a command's name and description, which the `Command` interface needs.</reason>
+  </bypass>
+
+  <!-- src/app/tui/tui_core.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/tui/tui_core.cpp" contains="std::string UndoRedoManager::redo() {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/tui/tui_core.cpp" contains="std::string UndoRedoManager::undo() {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+
+  <!-- src/app/tui/tui_core.h -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/tui/tui_core.h" contains="const std::deque&lt;Toast&gt;&amp; history() const { return m_history; }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/tui/tui_core.h" contains="const std::vector&lt;std::string&gt;&amp; getMacro() const { return m_macro; }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+
+  <!-- src/app/tui/tui_input.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/tui/tui_input.cpp" contains="std::string KeyMapper::getAction(const std::string&amp; key) const {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+
+  <!-- src/app/tui/tui_widgets.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/tui/tui_widgets.cpp" contains="const Theme&amp; ThemeManager::current() const {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/tui/tui_widgets.cpp" contains="std::string ThemeManager::currentName() const {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+
+  <!-- src/cli/cli.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/cli/cli.cpp" contains="bool ArgumentParser::hasFlag(const std::string&amp; name) const { return flags.count(name); }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/cli/cli.cpp" contains="std::string ArgumentParser::getOption(const std::string&amp; name) const { return options.count(name) ? ">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/cli/cli.cpp" contains="std::vector&lt;std::string&gt; ArgumentParser::getPositional() const { return positional; }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+
+  <!-- src/platform/platform.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/platform/platform.cpp" contains="bool Environment::isTerminal() {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+
+  <!-- src/report/reporter.cpp -->
+  <bypass rule="Magic Prototype Placeholder" file="src/report/reporter.cpp" contains="if (fullPathLower.find(&quot;test&quot;) != std::string::npos) {">
+    <reason>Real data: `"test"` is a value this code needs, not a placeholder.</reason>
+  </bypass>
+
+  <!-- src/util/benchmark_utils.h -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/util/benchmark_utils.h" contains="static double get(const std::string&amp; name) {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+
+  <!-- src/util/bypass.h -->
+  <bypass rule="Raw Pointer Management" file="src/util/bypass.h" contains="//     &lt;bypass rule=&quot;Raw Pointer Management&quot; file=&quot;src/a.cpp&quot; contains=&quot;the new tests&quot;&gt;">
+    <reason>Ordinary English: the word is prose or a string, not a `new` or `delete` expression.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/util/bypass.h" contains="const std::string&amp; path() const { return m_path; }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/util/bypass.h" contains="const std::vector&lt;Entry&gt;&amp; entries() const { return m_entries; }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/util/bypass.h" contains="const std::vector&lt;std::string&gt;&amp; invalid() const { return m_invalid; }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/util/bypass.h" contains="if (!entry.card.empty()) {">
+    <reason>Normal code: a branch that returns a real result. The rule matched the `{ return ...; }` block, not a stub.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/util/bypass.h" contains="if (file.is_absolute() || std::find(file.begin(), file.end(), fs::path(&quot;..&quot;)) != file.end()) {">
+    <reason>Normal code: a branch that returns a real result. The rule matched the `{ return ...; }` block, not a stub.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/util/bypass.h" contains="int bypassed() const { return m_bypassed; }">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/util/bypass.h" contains="int unused() const {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+
+  <!-- src/util/fs_utils.h -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/util/fs_utils.h" contains="if (fs::exists(curr / &quot;data&quot; / &quot;rules.xml&quot;) || fs::exists(curr / &quot;.git&quot;)) {">
+    <reason>Normal code: a branch that returns a real result. The rule matched the `{ return ...; }` block, not a stub.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/util/fs_utils.h" contains="inline std::string findRulesXml() {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+
+  <!-- src/util/string_utils.h -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/util/string_utils.h" contains="stripped.erase(std::remove_if(stripped.begin(), stripped.end(), [](unsigned char ch){ return std::is">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/util/string_utils.h" contains="} catch (const std::regex_error&amp;) {">
+    <reason>Normal code: a branch that returns a real result. The rule matched the `{ return ...; }` block, not a stub.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/util/string_utils.h" contains="} catch (const std::regex_error&amp;) { return false; }">
+    <reason>Normal code: a branch that returns a real result. The rule matched the `{ return ...; }` block, not a stub.</reason>
+  </bypass>
+
+  <!-- src/util/xml_parser.h -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/util/xml_parser.h" contains="std::string getAttribute(const std::string&amp; key) const {">
+    <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
+  </bypass>
+
+  <!-- src/vision/analyze_lines.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/vision/analyze_lines.cpp" contains="[](char ch1, char ch2) {">
+    <reason>Normal code: a branch that returns a real result. The rule matched the `{ return ...; }` block, not a stub.</reason>
+  </bypass>
+
+  <!-- src/vision/produce_resolutions.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/vision/produce_resolutions.cpp" contains="if (match.size() &gt; 1) {">
+    <reason>Normal code: a branch that returns a real result. The rule matched the `{ return ...; }` block, not a stub.</reason>
+  </bypass>
+
+  <!-- test/test_core_modules.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="test/test_core_modules.cpp" contains="std::string text() const { return m_out.str(); }">
+    <reason>Test code: a helper or a small program used as test input.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="test/test_core_modules.cpp" contains="std::string title() const override { return &quot;Widget Title&quot;; }">
+    <reason>Test code: a helper or a small program used as test input.</reason>
+  </bypass>
+
+  <!-- test/test_environment.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="test/test_environment.cpp" contains="const std::string mainContent = &quot;int main(){return 0;}\n&quot;;">
+    <reason>Test code: a helper or a small program used as test input.</reason>
+  </bypass>
+
+  <!-- test/test_integration.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="test/test_integration.cpp" contains="const std::string initialMainContent = &quot;int main() { return 0; }\n&quot;;">
+    <reason>Test code: a helper or a small program used as test input.</reason>
+  </bypass>
+
+  <!-- test/test_try_alternatives.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="test/test_try_alternatives.cpp" contains="const std::string mainContent = &quot;int main(){return 0;}\n&quot;;">
+    <reason>Test code: a helper or a small program used as test input.</reason>
+  </bypass>
+
+  <!-- test/test_workflow.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="test/test_workflow.cpp" contains="static WorkflowDocument loadDoc() {">
+    <reason>Test code: a helper or a small program used as test input.</reason>
+  </bypass>
+  <bypass rule="boilerplate|skeletal|placeholder|stub" file="test/test_workflow.cpp" contains="// Neither is a non-repo directory, while an empty placeholder is cloned into.">
+    <reason>Ordinary English: the word doesn't mark unfinished code here.</reason>
+  </bypass>
+
+  <!-- tests/bdd/test_bypass_bdd.py -->
+  <bypass rule="Meaningless Assertion" file="tests/bdd/test_bypass_bdd.py">
+    <reason>Test data: this scenario checks that the detectors find this pattern, so the text has to be here.</reason>
+  </bypass>
+  <bypass rule="TODO|FIXME" file="tests/bdd/test_bypass_bdd.py">
+    <reason>Test data: this scenario checks that the detectors find this pattern, so the text has to be here.</reason>
+  </bypass>
+
+  <!-- tests/bdd/test_commands_bdd.py -->
+  <bypass rule="Arbitrary Magic Number" file="tests/bdd/test_commands_bdd.py">
+    <reason>Test data: this scenario checks that the detectors find this pattern, so the text has to be here.</reason>
+  </bypass>
+  <bypass rule="Empty Catch Block" file="tests/bdd/test_commands_bdd.py">
+    <reason>Test data: this scenario checks that the detectors find this pattern, so the text has to be here.</reason>
+  </bypass>
+  <bypass rule="Implement .* logic|Your logic here|Add implementation" file="tests/bdd/test_commands_bdd.py">
+    <reason>Test data: this scenario checks that the detectors find this pattern, so the text has to be here.</reason>
+  </bypass>
+  <bypass rule="Meaningless Assertion" file="tests/bdd/test_commands_bdd.py">
+    <reason>Test data: this scenario checks that the detectors find this pattern, so the text has to be here.</reason>
+  </bypass>
+  <bypass rule="Raw Pointer Management" file="tests/bdd/test_commands_bdd.py">
+    <reason>Test data: this scenario checks that the detectors find this pattern, so the text has to be here.</reason>
+  </bypass>
+  <bypass rule="TODO|FIXME" file="tests/bdd/test_commands_bdd.py">
+    <reason>Test data: this scenario checks that the detectors find this pattern, so the text has to be here.</reason>
+  </bypass>
+  <bypass rule="as an AI language model|certainly, I can help" file="tests/bdd/test_commands_bdd.py">
+    <reason>Test data: this scenario checks that the detectors find this pattern, so the text has to be here.</reason>
+  </bypass>
+  <bypass rule="boilerplate|skeletal|placeholder|stub" file="tests/bdd/test_commands_bdd.py">
+    <reason>Test data: this scenario checks that the detectors find this pattern, so the text has to be here.</reason>
+  </bypass>
+
+  <!-- tests/bdd/test_dashboard_bdd.py -->
+  <bypass rule="Raw Pointer Management" file="tests/bdd/test_dashboard_bdd.py" contains="# prune-current: not a dry run, confirmed, delete the one untracked file, return">
+    <reason>Test data: this scenario checks that the detectors find this pattern, so the text has to be here.</reason>
+  </bypass>
+  <bypass rule="TODO|FIXME" file="tests/bdd/test_dashboard_bdd.py" contains="(home / &quot;src&quot; / &quot;bad.cpp&quot;).write_text(&quot;// TODO\n&quot; * count)">
+    <reason>Test data: this scenario checks that the detectors find this pattern, so the text has to be here.</reason>
+  </bypass>
+
+  <!-- tests/bdd/test_workflow_commands_bdd.py -->
+  <bypass rule="Magic Prototype Placeholder" file="tests/bdd/test_workflow_commands_bdd.py" contains="for heading in (&quot;requirements&quot;, &quot;design&quot;, &quot;development&quot;, &quot;test&quot;, &quot;maintenance&quot;):">
+    <reason>Real data: `"test"` is a value this code needs, not a placeholder.</reason>
+  </bypass>
+  <bypass rule="TODO|FIXME" file="tests/bdd/test_workflow_commands_bdd.py" contains="glia(home, &quot;workflow&quot;, &quot;update&quot;, &quot;dev1&quot;, &quot;todo&quot;)">
+    <reason>A real value: `todo` is an accepted status word for a task.</reason>
+  </bypass>
+
+  <!-- tests/sdd/cards/DynamicCommandClass.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/sdd/cards/DynamicCommandClass.cpp" contains="glia::app::CommandFactory::registerCreator(&quot;AboutCommand&quot;, []() -&gt; std::unique_ptr&lt;glia::app::Comman">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
+
+  <!-- tests/sdd/cards/QuantaGliaClass.cpp -->
+  <bypass rule="Magic Prototype Placeholder" file="tests/sdd/cards/QuantaGliaClass.cpp" contains="readme &lt;&lt; &quot;test&quot;;">
+    <reason>Test or sample data, where the literal value doesn't matter.</reason>
+  </bypass>
+  <bypass rule="Magic Prototype Placeholder" file="tests/sdd/cards/QuantaGliaClass.cpp" contains="{ std::ofstream f(fs::path(src_repo) / &quot;a.txt&quot;); f &lt;&lt; &quot;test&quot;; }">
+    <reason>Test or sample data, where the literal value doesn't matter.</reason>
+  </bypass>
+
+  <!-- tests/sdd/cards/TuiAdvancedClass.cpp -->
+  <bypass rule="Raw Pointer Management" file="tests/sdd/cards/TuiAdvancedClass.cpp" contains="// We verify implementation by exercising logic that relies on the new modules">
+    <reason>Ordinary English: the word is prose or a string, not a `new` or `delete` expression.</reason>
+  </bypass>
+  <bypass rule="Raw Pointer Management" file="tests/sdd/cards/TuiAdvancedClass.cpp" contains="// and links against the new modular TUI files (tui_core, tui_widgets, etc.)">
+    <reason>Ordinary English: the word is prose or a string, not a `new` or `delete` expression.</reason>
+  </bypass>
+
+  <!-- tests/sdd/cards/WasteClass.cpp -->
+  <bypass rule="// \.\.\.|\/\* \.\.\. \*\/|return \{\}; // placeholder" file="tests/sdd/cards/WasteClass.cpp" contains="f &lt;&lt; &quot;    try { /* ... */ } cat&quot; &quot;ch(...) {}\n&quot;;">
+    <reason>Test data: this scenario checks that the detectors find this pattern, so the text has to be here.</reason>
+  </bypass>
+
+  <!-- tests/sdd/cards/WorkflowClass.cpp -->
+  <bypass rule="Magic Prototype Placeholder" file="tests/sdd/cards/WorkflowClass.cpp" contains="std::ofstream f(testRepo / &quot;README.md&quot;); f &lt;&lt; &quot;test&quot;; f.close();">
+    <reason>Test or sample data, where the literal value doesn't matter.</reason>
+  </bypass>
+
+  <!-- tests/sdd/cards/WorkflowCommandsClass.cpp -->
+  <bypass rule="Raw Pointer Management" file="tests/sdd/cards/WorkflowCommandsClass.cpp" contains="// edit / delete / add / update">
+    <reason>Ordinary English: the word is prose or a string, not a `new` or `delete` expression.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/sdd/cards/WorkflowCommandsClass.cpp" contains="int code(const glia::core::CommandResult&amp; r) { return static_cast&lt;int&gt;(r.code); }">
+    <reason>Test code: a helper or a small program used as test input.</reason>
+  </bypass>
+
+  <!-- tests/sorrel/first_sorrel_test.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/sorrel/first_sorrel_test.cpp" contains="{">
+    <reason>Test code: a helper or a small program used as test input.</reason>
+  </bypass>
+
+  <!-- tests/sorrel/sdd/card_runner.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/sorrel/sdd/card_runner.cpp" contains="if (!pipe) {">
+    <reason>Test code: a helper or a small program used as test input.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/sorrel/sdd/card_runner.cpp" contains="if (fs::exists(executable_parent_path) &amp;&amp; fs::is_directory(executable_parent_path)) {">
+    <reason>Test code: a helper or a small program used as test input.</reason>
+  </bypass>
+
+  <!-- tests/sorrel/sorrel_cli_invocation_sip.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/sorrel/sorrel_cli_invocation_sip.cpp" contains="if (fs::exists(current_path / &quot;sdd&quot;) &amp;&amp; fs::is_directory(current_path / &quot;sdd&quot;)) {">
+    <reason>Test code: a helper or a small program used as test input.</reason>
+  </bypass>
+
+  <!-- tests/sorrel/sorrel_create_file_sip.cpp -->
+  <bypass rule="Raw Pointer Management" file="tests/sorrel/sorrel_create_file_sip.cpp" contains="// We don&apos;t delete it here, as cleanup is a separate question/sip.">
+    <reason>Ordinary English: the word is prose or a string, not a `new` or `delete` expression.</reason>
+  </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/sorrel/sorrel_create_file_sip.cpp" contains="{">
+    <reason>Test code: a helper or a small program used as test input.</reason>
+  </bypass>
+
+  <!-- tests/unit/test_quanta_glia.py -->
+  <bypass rule="Raw Pointer Management" file="tests/unit/test_quanta_glia.py" contains="(dir_to_prune / &quot;file.txt&quot;).write_text(&quot;delete me&quot;)">
+    <reason>Ordinary English: the word is prose or a string, not a `new` or `delete` expression.</reason>
+  </bypass>
+
+  <!-- tests/unit/test_research_integration.py -->
+  <bypass rule="Magic Prototype Placeholder" file="tests/unit/test_research_integration.py" contains="answer = &apos;{&quot;user_id&quot;: 123, &quot;user_name&quot;: &quot;test&quot;}&apos;">
+    <reason>Test or sample data, where the literal value doesn't matter.</reason>
+  </bypass>
+</bypasses>

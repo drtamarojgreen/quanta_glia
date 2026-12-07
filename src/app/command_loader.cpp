@@ -1,6 +1,7 @@
 #include "command_loader.h"
 #include "../util/xml_parser.h"
 #include "../util/benchmark_utils.h"
+#include "../util/fs_utils.h"
 #include <sstream>
 #include <iostream>
 #include <filesystem>
@@ -43,8 +44,9 @@ std::vector<CommandMetadata> CommandLoader::loadFromXml(const std::string& path)
 
     // Load from plugins directory
     namespace fs = std::filesystem;
-    if (fs::exists("plugins")) {
-        for (const auto& entry : fs::directory_iterator("plugins")) {
+    const fs::path pluginDir = fs::path(glia::util::gliaHome()) / "plugins";
+    if (fs::exists(pluginDir)) {
+        for (const auto& entry : fs::directory_iterator(pluginDir)) {
             if (entry.path().extension() == ".xml") {
                 auto pRoot = glia::util::XmlParser::parse(entry.path().string());
                 if (!pRoot) continue;

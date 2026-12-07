@@ -12,7 +12,7 @@ void test_rules_discovery() {
     std::cout << "Found path: " << path << std::endl;
     assert(!path.empty());
     assert(fs::exists(path));
-    assert(path.find("data/rules.xml") != std::string::npos);
+    assert(path == (fs::path(glia::util::gliaHome()) / "rules.xml").string());
     std::cout << "test_rules_discovery passed." << std::endl;
 }
 

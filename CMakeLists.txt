@@ -37,7 +37,6 @@ set(SOURCES
     src/app/main.cpp
     src/app/command.cpp
     src/app/lifecycle.cpp
-    src/app/feature_flags.cpp
     src/app/about.cpp
     src/app/init.cpp
     src/app/capabilities.cpp
@@ -109,7 +108,6 @@ set(GLIA_SOURCES_NO_MAIN
     src/app/genome_cmd.cpp
     src/app/command.cpp
     src/app/lifecycle.cpp
-    src/app/feature_flags.cpp
     src/config/config.cpp
     src/harvest/harvester.cpp
     src/prune/pruner.cpp
@@ -138,11 +136,22 @@ target_include_directories(test_qtl PRIVATE src)
 add_executable(test_rules test/test_rules.cpp ${GLIA_SOURCES_NO_MAIN})
 target_include_directories(test_rules PRIVATE src)
 
+# Installs data/rules.xml to $GLIA_HOME (default ~/.glia), where glia reads it.
+add_custom_target(install_rules ALL
+    COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_SOURCE_DIR}/data/rules.xml -P ${CMAKE_SOURCE_DIR}/cmake/InstallRules.cmake
+    VERBATIM)
+
 add_executable(glia ${GLIA_SOURCES})
+add_dependencies(glia install_rules)
+add_dependencies(test_qtl install_rules)
+add_dependencies(test_rules install_rules)
 target_include_directories(glia PRIVATE src)
 
 add_executable(test_workflow test/test_workflow.cpp ${GLIA_SOURCES_NO_MAIN})
 target_include_directories(test_workflow PRIVATE src)
+
+add_executable(test_core_modules test/test_core_modules.cpp ${GLIA_SOURCES_NO_MAIN})
+target_include_directories(test_core_modules PRIVATE src)
 
 add_executable(test_tui_core test/test_tui_core.cpp ${GLIA_SOURCES_NO_MAIN})
 target_include_directories(test_tui_core PRIVATE src)
@@ -164,7 +173,6 @@ add_executable(sorrel_test
     tests/sdd/cards/WorkflowCommandsClass.cpp
     src/app/command.cpp
     src/app/lifecycle.cpp
-    src/app/feature_flags.cpp
     src/app/about.cpp
     src/app/init.cpp
     src/app/capabilities.cpp
@@ -204,6 +212,7 @@ add_executable(sorrel_test
     src/safety/safety.cpp
     src/platform/platform.cpp
 )
+add_dependencies(sorrel_test install_rules)
 target_include_directories(sorrel_test PRIVATE src tests/sdd/cpp tests/sdd/cards)
 
 # Custom clean target

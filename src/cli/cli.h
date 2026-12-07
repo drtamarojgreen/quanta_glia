@@ -11,7 +11,6 @@ class Terminal {
 public:
     static void color(const std::string& code);
     static void reset();
-    static void haptic();
     static void printTable(const std::vector<std::string>& headers, const std::vector<std::vector<std::string>>& rows, bool sortRows = false, int maxRows = 100);
 };
 
@@ -21,6 +20,8 @@ public:
     bool parse(int argc, char** argv);
     std::string getOption(const std::string& name) const;
     bool hasFlag(const std::string& name) const;
+    // Every dash-prefixed argument; a flag given without a value maps to "".
+    std::map<std::string, std::string> getOptions() const;
     std::vector<std::string> getPositional() const;
     void printHelp() const;
 private:

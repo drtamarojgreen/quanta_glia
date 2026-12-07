@@ -35,7 +35,7 @@ The following validator `type`s are currently implemented:
 | `embedding`   | Checks semantic similarity against a target text using sentence-transformers.  | `target`: The string to compare against.<br>`threshold`: A float (0-1) for the minimum required similarity. |
 | `json_schema` | Validates that the answer is a valid JSON string conforming to a given schema. | `schema`: A dictionary representing the JSON schema.                                                          |
 | `citation`    | Checks for the presence of citation markers (e.g., `[1]`).                     | `min_count` (optional): Minimum number of citations.<br>`pattern` (optional): A regex for the citation format. |
-| `code_test`   | Safely executes a Python code snippet in a Docker container and checks its output. | `stdout` (optional): The expected standard output.<br>`exit_code` (optional): The expected exit code (default 0).<br>`image` (optional): The Docker image to use (default `python:3.9-slim`). |
+| `code_test`   | Runs the answer's first ```python block in a locked-down Docker container and checks its output. It never runs on the host, so without Docker the point fails. | `stdout` (optional): The expected standard output.<br>`exit_code` (optional): The expected exit code (default 0).<br>`image` (optional): The Docker image to use (default `python:3.9-slim`). |
 
 ## 5. Usage Example
 

@@ -7,7 +7,6 @@ namespace glia::cli {
 
 void Terminal::color(const std::string& code) { std::cout << "\033[" << code << "m"; }
 void Terminal::reset() { std::cout << "\033[0m"; }
-void Terminal::haptic() { std::cout << "\a"; } // Terminal bell as haptic fallback
 
 void Terminal::printTable(const std::vector<std::string>& headers, const std::vector<std::vector<std::string>>& rows, bool sortRows, int maxRows) {
     auto sortedRows = rows;
@@ -66,6 +65,13 @@ bool ArgumentParser::parse(int argc, char** argv) {
         }
         if (arg.size() > 1 && arg[0] == '-') {
             std::string name = arg;
+            auto eq = name.find('=');
+            if (name.rfind("--", 0) == 0 && eq != std::string::npos) {
+                std::string key = name.substr(0, eq);
+                if (aliases.count(key)) key = aliases[key];
+                options[key] = name.substr(eq + 1);
+                continue;
+            }
             if (aliases.count(name)) name = aliases[name];
             if (i + 1 < argc && argv[i+1][0] != '-') options[name] = argv[++i];
             else flags[name] = true;
@@ -77,6 +83,11 @@ bool ArgumentParser::parse(int argc, char** argv) {
 std::string ArgumentParser::getOption(const std::string& name) const { return options.count(name) ? options.at(name) : ""; }
 bool ArgumentParser::hasFlag(const std::string& name) const { return flags.count(name); }
 std::vector<std::string> ArgumentParser::getPositional() const { return positional; }
+std::map<std::string, std::string> ArgumentParser::getOptions() const {
+    std::map<std::string, std::string> all = options;
+    for (const auto& [name, set] : flags) if (set && !all.count(name)) all[name] = "";
+    return all;
+}
 
 void ArgumentParser::printHelp() const {
     std::cout << "Options:\n";

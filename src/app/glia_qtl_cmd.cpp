@@ -8,6 +8,7 @@
 #include <fstream>
 #include <filesystem>
 #include <regex>
+#include <set>
 
 namespace fs = std::filesystem;
 
@@ -22,7 +23,12 @@ glia::core::CommandResult QtlCommand::execute(const std::vector<std::string>& ar
     std::string output = formatTaskList(tasks);
 
     std::string filename;
-    for (size_t i = 0; i < args.size(); ++i) {
+    auto filenameOpt = m_options.find("--filename");
+    if (filenameOpt != m_options.end()) {
+        if (filenameOpt->second.empty()) return {glia::core::ExitCode::UsageError, "--filename needs a file name"};
+        filename = filenameOpt->second;
+    }
+    for (size_t i = 0; filename.empty() && i < args.size(); ++i) {
         if (args[i].find("--filename=") == 0) {
             filename = args[i].substr(11);
             break;
@@ -101,6 +107,7 @@ void QtlCommand::analyzeRepository(std::vector<QtlTask>& tasks) {
         {"as an AI language model|certainly, I can help", std::regex("as an AI language model|certainly, I can help", std::regex::icase)}
     };
 
+    std::set<std::string> invalidSymptoms;
     for (const auto& entry : fs::recursive_directory_iterator(root)) {
         if (!entry.is_regular_file()) continue;
         if (entry.path().filename() == "qtl_output.txt") continue;
@@ -138,7 +145,11 @@ void QtlCommand::analyzeRepository(std::vector<QtlTask>& tasks) {
                         if (std::regex_search(content, fallbackRegex)) {
                              task.violationCount++;
                         }
-                    } catch (...) {}
+                    } catch (const std::regex_error& e) {
+                        if (invalidSymptoms.insert(symptom).second) {
+                            std::cerr << "Skipping QTL symptom with an invalid pattern: " << symptom << "\n";
+                        }
+                    }
                 }
             }
         }

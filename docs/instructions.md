@@ -1,0 +1,379 @@
+# QuantaGlia Command Reference
+
+This is the reference for every `glia` command, plus the other binaries, scripts and build targets in this repository. For an overview of the project, see the [README](../README.md).
+
+- [Running glia](#running-glia)
+- [Workflow](#workflow)
+- [Repository task lists](#repository-task-lists)
+- [Taskbox, review and clean](#taskbox-review-and-clean)
+- [Git](#git)
+- [Workspace](#workspace)
+- [Code audits](#code-audits)
+- [Knowledge base](#knowledge-base)
+- [System](#system)
+- [Other binaries](#other-binaries)
+- [Scripts](#scripts)
+- [Make targets](#make-targets)
+
+## Running glia
+
+```bash
+glia <command> [arguments]
+glia help                     # list every command
+glia                          # same as glia status: opens the dashboard
+```
+
+Most commands act on the current directory, so run them from the root of the repository. They read `config.yaml` from there, and write `state.json` there.
+
+`workflow`, `taskbox`, `review` and `clean` also work outside the repository. Their files live under `~/.glia`, or wherever `GLIA_HOME` points.
+
+### Rules
+
+`glia` reads its commands from `~/.glia/rules.xml` (or `$GLIA_HOME/rules.xml`), so it works from any directory. Every `make` or CMake build copies `data/rules.xml` there. If your copy differs, it's saved as `rules.xml.bak` first, so make lasting changes in `data/rules.xml` and rebuild.
+
+Plugins go in `~/.glia/plugins/*.xml`. A `data/rules.xml`, `plugins/` or `rules_path` setting in the current directory is ignored, so a repository you've cloned can't define commands. Without the rules file, only `workflow`, `taskbox`, `review` and `clean` are available.
+
+### Bypasses
+
+`data/rules.xml` applies to every repository, so changing a rule changes all of them. To accept a specific violation in one repository, add it to that repository's `data/bypass.xml`:
+
+```xml
+<bypasses>
+  <bypass rule="Raw Pointer Management" file="src/a.cpp" contains="the new tests">
+    <reason>The word is in a comment, not a new expression.</reason>
+  </bypass>
+  <bypass card="qprocess">
+    <reason>This repository doesn't use QProcess.</reason>
+  </bypass>
+</bypasses>
+```
+
+- **`rule`:** a violation rule's name, or the full pattern of a `waste-scan` rule. It needs a `file`, relative to the repository root.
+- **`contains`:** optional. Limits the entry to code containing this text, so new code in the file is still checked. Prefer it, because without it the entry covers the rule throughout the file.
+- **`card`:** skips a whole SDD card in `sorrel_test`.
+- **`<reason>`:** required. An entry without one has no effect.
+
+`score`, `restrictions`, `verify-structure` and `waste-scan` skip covered violations and print `bypassed_violations`. `score` also prints `bypass_unused_entries`, which counts entries that no longer match anything. `sorrel_test` reviews the file before running any card, and exits 2 without running them if an entry is invalid. A repository with no `data/bypass.xml` gets the full rules.
+
+**Exit codes**
+
+| Code | Meaning |
+|------|---------|
+| 0 | Success |
+| 1 | Usage error |
+| 2 | Configuration error |
+| 3 | Filesystem error |
+| 4 | Policy denial |
+| 5 | Partial success |
+| 6 | Internal failure |
+
+## Workflow
+
+`glia workflow` tracks a staged task list in `~/.glia/workflow/workflow.md`, which is created from a C++ SDLC template if it's missing. Each line starts with `*` (done) or `-` (queued).
+
+Tasks are referenced by stage alias and position, so `dev2` is the second development task. The default aliases are `req`, `des`, `dev`, `test` and `main`.
+
+| Command | What it does |
+|---------|--------------|
+| `glia workflow` | Show status (also `status`, `show`, `list`). Offers to archive when everything is done |
+| `glia workflow edit` | Step through the tasks. Type text to replace a task, Enter to keep it, `:b` to go back, `:q` to quit |
+| `glia workflow edit dev2 "text"` | Replace one task. Prompts if the text is omitted |
+| `glia workflow delete req1` | Delete one task (also `remove`, `rm`) |
+| `glia workflow add des ["text"]` | Add a task to a stage. Prompts if the text is omitted. `add des2 "text"` inserts at that position |
+| `glia workflow update` | Step through the tasks and answer `*` or `-` for each |
+| `glia workflow update dev1 "*"` | Set a task's status to `*` or `-`. Omit the sign to toggle it |
+| `glia workflow archive` | Archive the list to `~/.glia/archive/YYYY-MM-DD-N/` and start a fresh one |
+| `glia workflow templates` | List the [repository templates](#templates) |
+| `glia workflow help` | Show usage |
+
+Quote `*` so the shell doesn't expand it.
+
+To use stages other than the SDLC, create `~/.glia/workflow.conf` or replace the `stages` and `template` lists on the `workflow` command in [`rules.xml`](#rules):
+
+```text
+stage plan pl
+stage do
+task plan Define the objective
+```
+
+## Repository task lists
+
+Add `--repo` to clone a repository and work from a task list made for it. Any workflow action above then applies to that list.
+
+```bash
+glia workflow --repo URL [--commit SHA] [--template NAME] [ACTION ...]
+```
+
+| Flag | What it does |
+|------|--------------|
+| `--repo URL` | Clone `URL` (or a local path) into `workspace/<name>` under the current directory. A bare `<name>` selects an existing clone |
+| `--commit SHA` | Pin the checkout to `SHA` on a new branch. Also accepts a tag or branch name. Requires `--repo` |
+| `--template NAME` | Choose the task list's template. Requires `--repo` |
+
+Flags can also be written as `--repo=URL`.
+
+```bash
+# Assess a repository at its default branch
+glia workflow --repo https://github.com/org/project.git
+
+# Start a feature from a known commit
+glia workflow --repo https://github.com/org/project.git --commit 1a2b3c --template feature
+
+# Work through that list
+glia workflow --repo project --template feature update dev1 "*"
+```
+
+### Pinning a commit
+
+`--commit` checks out the commit on a new branch named `glia/<template>-<sha>`, using the first 12 characters of the SHA:
+
+```text
+glia/feature-1a2b3c4d5e6f
+```
+
+- **Without `--commit`:** the clone stays on whatever is checked out, and no branch is created.
+- **Running it again:** the command switches back to the existing branch and doesn't reset it, so commits you've made there are kept.
+- **Local changes:** if git would overwrite them, the checkout fails and the command reports the error.
+
+### Templates
+
+| Template | Use it for | Stages (aliases) |
+|----------|-----------|------------------|
+| `assessment` (default) | Evaluating a repository | survey (`sur`), analysis (`ana`), report (`rep`) |
+| `feature` | Adding a feature | requirements (`req`), design (`des`), development (`dev`), test (`test`), release (`rel`) |
+| `testing` | Improving test coverage | baseline (`base`), coverage (`cov`), implementation (`impl`), automation (`auto`) |
+| `merge` | Merging a branch | preparation (`prep`), verification (`ver`), integration (`int`), cleanup (`cln`) |
+
+**Custom templates.** Create `~/.glia/templates/<name>.conf`, then pass `--template <name>`. A file named after a built-in template replaces it. Names can use letters, digits, `_` and `-`.
+
+```text
+stage review rev
+task review Audit {repo} at {commit}
+task review Record the findings on {branch}
+```
+
+These tokens are filled in when the list is created:
+
+| Token | Value |
+|-------|-------|
+| `{repo}` | Repository name |
+| `{commit}` | The pinned commit, otherwise the current commit (12 characters) |
+| `{branch}` | The checked-out branch, or `HEAD` if detached |
+| `{path}` | Absolute path of the clone |
+
+`workflow.conf` and [`rules.xml`](#rules) configure only your personal workflow, not these templates.
+
+### Which list is used
+
+Each repository keeps one list per template, at `~/.glia/workflow/repos/<name>/<template>.md`. Running the command again keeps the list and your progress. That also means a kept list still shows the commit it was created with, even if you later pin a different one.
+
+Without `--template`:
+
+| Lists for the repository | Result |
+|--------------------------|--------|
+| None | Creates an `assessment` list |
+| One | Uses that list |
+| Several | `status` summarizes them. Other actions and `--commit` fail and ask for `--template` |
+
+### When it refuses
+
+The command stops without changing anything in these cases:
+
+- `workspace/<name>` is a clone with a different origin.
+- `workspace/<name>` is a non-empty directory that isn't a git repository. An empty directory is cloned into.
+- The template doesn't exist or defines no stages. This is checked before cloning.
+
+If the commit can't be found, a fresh clone stays in `workspace/`, but no list or branch is created.
+
+## Taskbox, review and clean
+
+Wildcards and review terms are stored in `~/.glia/workflow/taskbox.env`.
+
+| Command | What it does |
+|---------|--------------|
+| `glia taskbox store "*1" "~/1/out.txt"` | Store a wildcard (also `set`) |
+| `glia taskbox list` | List the stored entries (also `show`). This is the default action |
+| `glia taskbox compare [*1 *2]` | Diff two files or directories. Defaults to `*1` and `*2` |
+| `glia taskbox search "keyword" [*1 *2]` | Show matches side by side |
+| `glia taskbox context "keyword" [*1 *2]` | Show matches with surrounding lines (10 by default, set by `context_lines` in [`rules.xml`](#rules)) |
+| `glia review [file\|wildcard]` | Search a file for the stored review terms. Defaults to `*1` |
+| `glia review store "term1" "term2"` | Replace the review terms |
+| `glia review add "term3"` | Add to the review terms |
+| `glia clean` | Archive `~/.glia/workflow`, including repository task lists, then reset it. Clones in `workspace/` are not touched |
+
+## Git
+
+These act on the repository in the current directory.
+
+| Command | What it does |
+|---------|--------------|
+| `glia add` | Ask about each modified file, and stage the ones you confirm |
+| `glia add-all` | Same, including untracked files |
+| `glia commit-changes ["message"]` | Ask about each modified file and stage it, then commit if a message was given |
+| `glia quick-commit ["message"]` | Run `git add .` and commit. Uses `default_message` from [`rules.xml`](#rules) if no message is given |
+| `glia checkout-latest` | Run `git fetch --all`, then check out the most recently committed branch |
+| `glia update-repo` | Run `git fetch`, `git pull --rebase`, then `git push`. **This pushes to the remote** |
+| `glia prune-current` | Ask about each untracked file. **Confirmed files are deleted** |
+
+## Workspace
+
+These act on the git repositories in `workspace/`.
+
+| Command | What it does |
+|---------|--------------|
+| `glia workspace-status` | Show each repository's branch, sync status and whether it has changes |
+| `glia workspace-sync` | Run `git fetch --all` and `git pull --rebase` in each repository. Exits 5 if any fail |
+| `glia workspace-mesh` | Write `graph.csv` with the header and entry set in [`rules.xml`](#rules) |
+
+## Code audits
+
+The patterns these commands use are defined in [`rules.xml`](#rules).
+
+| Command | What it does |
+|---------|--------------|
+| `glia waste-scan` | Find LLM-generated waste, such as TODOs and skeletal logic |
+| `glia verify-structure` | Check code against the SDD structural restrictions |
+| `glia restrictions` | Audit the code against the construction rules |
+| `glia audit-repetition` | Find identical three-line blocks across files |
+| `glia audit-commits` | Find overconfident commit messages in the last 50 commits (`log_limit`) |
+| `glia score` | Combine the SDD metrics into a structural health index. Every occurrence counts, under each rule list that has the rule. Repositories in `workspace/` are skipped, and health is `1 - violations × penalty_per_violation ÷ violation_threshold × multiplier`. Below 0.5 it prints `PRUNE_TRIGGERED`, but doesn't act on it |
+| `glia qtl [--filename FILE]` | Generate a task list of QTL violations from `data/qtl.xml`. Prints it, or saves it to `FILE` |
+| `glia gate-check` | Check the reasoning gates. Exits 6 if any fail |
+| `glia discover sdd\|facts` | Print the path of `tests/sdd` or `tests/sdd/facts` |
+
+## Knowledge base
+
+Locations come from `config.yaml`.
+
+| Command | What it does |
+|---------|--------------|
+| `glia init` | Create the knowledge base and repository cache directories |
+| `glia harvest URL [URL ...]` | Clone each repository and extract its text into the knowledge base |
+| `glia annotate` | Generate semantic tags for each knowledge base entry |
+| `glia report` | Show analytics for each entry and write `repository_data.csv` |
+| `glia audit ["query"]` | Search the audit ledger |
+| `glia prune [--dry-run]` | Score each entry that isn't a dependency, and archive it to `repo_archive/` if it's a year or more old. `--dry-run` reports the decisions and changes nothing |
+| `glia genome QUERY` | Write the mock payload from [`rules.xml`](#rules) to `cache/genome_QUERY.json`. It doesn't call a real API |
+
+## System
+
+| Command | What it does |
+|---------|--------------|
+| `glia status` | Open the [interactive dashboard](#dashboard). With any extra argument, print a short status table instead |
+| `glia help` | List every command |
+| `glia about` | Print the application name and version |
+| `glia setup-path` | Append the build directory to `PATH` in `~/.bashrc`. **Each run adds another line** |
+| `glia git-version` | Print the git version |
+| `glia system-check` | Show disk and memory use (`df -h /` and `free -m`) |
+| `glia capabilities` | List every available command with its description |
+| `glia config [SETTING]` | Show the settings in effect, from `config.yaml` over the defaults, or one setting |
+
+### Dashboard
+
+`glia` or `glia status` opens the dashboard. It exits on `Q` or at the end of input.
+
+| Key | What it does |
+|-----|--------------|
+| `1`-`9` | Dashboard, Workspace, Notifications, Audit Trail, Explorer, Plugins, Changelog, History, Diff |
+| `S` `A` `!` `Y` `U` `t` `*` | Settings, Analytics, Alerts, Privacy, User, Tenant, Benchmarks |
+| `P` or `:` | Search for a command and run it |
+| Any command name | Run that command, after confirming. Commands take no arguments here |
+| `u` `r` | Undo or redo navigation |
+| `y` `p` | Remember the current view, and return to it |
+| `T` | Cycle the theme |
+| `B` `E` | Bookmark the view, or export the session to a file |
+| `x` `g` `G` `+` `-` `D` | Select a row, jump to top or bottom, resize the pane, toggle dense mode |
+| `V` | Vim mode: `1`-`5` switch views, `:` opens the palette, `i` or `q` leaves |
+| `L` | Lock the session until the PIN is entered (default `1234`) |
+| `N` `H` `M` | Notifications, cheat sheet, list the keys pressed this session |
+
+The health figure is the real `glia score` result, measured when the dashboard opens and after a command runs from it, or `n/a` without the `score` command. Some views show placeholder data: Diff, the Plugins marketplace and the User profile aren't connected to anything real yet.
+
+## Other binaries
+
+Build these with `make`.
+
+| Binary | Usage |
+|--------|-------|
+| `sorrel` | Same usage as `glia`, with a smaller set of commands: `about`, `init`, `capabilities`, `harvest`, `prune`, `report`, `status`, `annotate`, `audit`, `config`, `workflow`, `taskbox`, `review`, `clean` |
+| `visionlint` | `./visionlint <log-file\|-> <source-dir>`. Use `-` to read the log from stdin |
+| `VisionLintTest` | Run the VisionLint tests |
+| `sorrel_test` | Run the SDD cards. Use `./sorrel_test < /dev/null`, because one card waits for input otherwise |
+| `test_workflow`, `test_core_modules`, `test_qtl`, `test_rules`, `test_tui_core`, `test_tui_utils` | Run the matching unit tests |
+
+## Scripts
+
+### Setup
+
+| Command | What it does |
+|---------|--------------|
+| `bash scripts/bootstrap.sh --repo URL [--commit SHA] [--template NAME] [--repo URL ...]` | Run `glia workflow --repo` for each repository. See below |
+| `bash scripts/install.sh` | Build `glia`, run the verification tests and install to `~/.local/bin` (Linux and macOS) |
+| `powershell -ExecutionPolicy Bypass -File scripts/install.ps1` | Same for Windows. `scripts\install.bat` launches it |
+
+For `bootstrap.sh`, `--commit` and `--template` apply to the `--repo` before them:
+
+```bash
+bash scripts/bootstrap.sh \
+    --repo https://github.com/org/one.git --commit 1a2b3c --template feature \
+    --repo https://github.com/org/two.git
+```
+
+- **No default repositories:** with none given, it exits 2.
+- **Failures:** a repository that fails doesn't stop the others. The script exits 1 at the end if any failed.
+- **Log:** output goes to `bootstrap_setup.log`.
+- **Finding glia:** it uses `$GLIA_BIN`, `./glia`, `./build/glia` or `PATH`, in that order, and runs `make glia` if none of them support these flags.
+
+### Docker
+
+`docker build` clones only the repositories you name, as space-separated URLs:
+
+```bash
+docker build --build-arg REPOS="https://github.com/org/one.git https://github.com/org/two.git" -t quanta_glia .
+docker run quanta_glia python3 scripts/quanta_glia.py workspace/one
+```
+
+### Research validators
+
+`evaluators.py` supports these evaluation point types beyond the basic text checks. Each fails and says why if it can't run, rather than passing.
+
+| Type | Params | Needs |
+|------|--------|-------|
+| `embedding` | `target`, `threshold` (default 0.8) | The `sentence-transformers` package, which downloads its model on first use |
+| `json_schema` | `schema` | The `jsonschema` package |
+| `code_test` | `stdout`, `exit_code`, `timeout_seconds` (at most 60) | Docker |
+
+`code_test` runs the answer's first ```` ```python ```` block, which is untrusted model output, in a container with no network, no capabilities, a read-only filesystem, and memory, CPU and process limits. It never runs on the host: without Docker the point fails. Set the image with `GLIA_CODE_TEST_IMAGE` (default `python:3.12-slim`). Evaluation points can't change the image or flags.
+
+### Tests
+
+| Command | What it does |
+|---------|--------------|
+| `bash scripts/test_all.sh [--repo URL ...]` | Run all suites. Arguments go to `bootstrap.sh`. With none, it uses the existing workspace, and skips the workspace steps if that's empty |
+| `bash scripts/test_integration.sh` | Run a self-contained integration test of `quanta_glia.py` |
+| `bash scripts/test_workspace.sh` | Run the tests of every git repository in `workspace/`, using `test.sh`, pytest or `make test` |
+| `bash tests/bdd/test_workflow_commands.sh` | Build `glia` with CMake and run its BDD scenarios. Requires pytest. Set `GLIA_BIN` to skip the build, and `SORREL_BIN` to include the `sorrel` scenarios |
+
+### Python tools
+
+| Command | What it does |
+|---------|--------------|
+| `python3 scripts/quanta_glia.py [--config FILE] URL [URL ...]` | Clone repositories and copy the files matching `target_topics` into the knowledge base at their relative paths, with a `repository_analysis.json`. Also accepts local paths. A repository with no matching files stores nothing |
+| `python3 scripts/harvester.py URL [URL ...]` | Run the knowledge harvester |
+| `python3 scripts/reporting.py URL [URL ...]` | Generate a repository report |
+| `python3 scripts/document_update_reporter.py` | Generate a report of document updates |
+| `python3 scripts/quanta_ethos.py "action"` | Validate an action against the ethics rules |
+| `python3 scripts/agentic.py --mode polling\|doc-create\|doc-repurpose` | Run the agentic tool. Run with `--help` for its other options |
+| `python3 scripts/pruner.py [--dry-run] [--config FILE] [--strategy conservative\|aggressive] [--verbose]` | Prune the knowledge base. `--dry-run` shows what would happen without changing anything |
+
+## Make targets
+
+| Target | What it builds or does |
+|--------|------------------------|
+| `make` or `make all` | Build everything below |
+| `make install-rules` | Copy `data/rules.xml` to [`~/.glia/rules.xml`](#rules). Building `glia` does this too |
+| `make glia`, `make sorrel`, `make visionlint` | Build one binary |
+| `make test_workflow`, `make test_core_modules`, `make test_qtl`, `make test_rules`, `make test_tui_core`, `make test_tui_utils`, `make sorrel_test` | Build one test binary |
+| `make test` | Build `VisionLintTest` without running it |
+| `make run` | Build and run `VisionLintTest` |
+| `make clean` | Remove the build output |

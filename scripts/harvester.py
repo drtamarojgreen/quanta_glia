@@ -94,7 +94,7 @@ def clone_repo(repo_url, cache_dir):
             return None
 
     try:
-        subprocess.run(["git", "clone", "--depth=1", repo_url, str(dest_path)], check=True, capture_output=True, text=True)
+        subprocess.run(["git", "clone", "--depth=1", "--", repo_url, str(dest_path)], check=True, capture_output=True, text=True)
         logging.info(f"Cloned repo: {repo_url}")
         return dest_path
     except subprocess.CalledProcessError as e:

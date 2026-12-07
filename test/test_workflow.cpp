@@ -8,6 +8,8 @@
 #include <sstream>
 #include <unistd.h>
 #include "app/glia_workflow_cmds.h"
+#include "cli/cli.h"
+#include "util/shell_utils.h"
 
 namespace fs = std::filesystem;
 using namespace glia::app;
@@ -365,6 +367,244 @@ void test_clean_archives_and_resets() {
     std::cout << "test_clean_archives_and_resets passed." << std::endl;
 }
 
+// Creates a local origin with two commits; returns {path, first sha}.
+static std::pair<std::string, std::string> makeOrigin(const std::string& rel) {
+    fs::path origin = g_home / "origins" / rel;
+    fs::create_directories(origin);
+    std::string git = "git -C '" + origin.string() + "' -c user.name=t -c user.email=t@t ";
+    auto sh = [](const std::string& c) { assert(std::system(c.c_str()) == 0); };
+    sh("git init -q '" + origin.string() + "'");
+    writeFile(origin / "f.txt", "one\n");
+    sh(git + "add . && " + git + "commit -qm one");
+    std::string sha = glia::util::exec((git + "rev-parse HEAD").c_str()).output;
+    sha.erase(sha.find_last_not_of("\n") + 1);
+    writeFile(origin / "f.txt", "two\n");
+    sh(git + "commit -qam two");
+    return {origin.string(), sha};
+}
+
+// Resets GLIA_HOME and works inside it, so ./workspace stays under g_home.
+static void enterHome() {
+    resetHome();
+    fs::current_path(g_home);
+}
+
+static glia::core::CommandResult runRepo(const std::map<std::string, std::string>& options,
+                                         const std::vector<std::string>& args = {"workflow"},
+                                         std::string* output = nullptr) {
+    WorkflowCommand cmd;
+    std::istringstream in("");
+    std::ostringstream out;
+    cmd.setStreams(&in, &out);
+    cmd.setOptions(options);
+    auto res = cmd.execute(args);
+    if (output) *output = out.str();
+    return res;
+}
+
+void test_repo_name_from_spec() {
+    assert(RepoWorkspace::nameFromSpec("https://github.com/org/quanta_ethos.git") == "quanta_ethos");
+    assert(RepoWorkspace::nameFromSpec("https://github.com/org/quanta_ethos/") == "quanta_ethos");
+    assert(RepoWorkspace::nameFromSpec("git@github.com:org/name.git") == "name");
+    assert(RepoWorkspace::nameFromSpec("/srv/git/name") == "name");
+    assert(RepoWorkspace::nameFromSpec("name") == "name");
+    assert(RepoWorkspace::nameFromSpec("https://host/org/..").empty());
+    assert(RepoWorkspace::nameFromSpec("/.git").empty());
+    assert(RepoWorkspace::nameFromSpec("https://host/a;b").empty());
+    std::cout << "test_repo_name_from_spec passed." << std::endl;
+}
+
+static std::string currentBranch(const std::string& repo) {
+    std::string out = glia::util::exec(("git -C '" + (g_home / "workspace" / repo).string() +
+                                        "' symbolic-ref --short HEAD 2>&1").c_str()).output;
+    out.erase(out.find_last_not_of("\n") + 1);
+    return out;
+}
+
+void test_repo_clones_and_creates_custom_list() {
+    enterHome();
+    auto [origin, sha] = makeOrigin("proj");
+    std::string out;
+    auto res = runRepo({{"--repo", origin}}, {"workflow"}, &out);
+    assert(res.code == ExitCode::Success);
+    assert(fs::exists(g_home / "workspace" / "proj" / ".git"));
+    assert(slurp(g_home / "workspace" / "proj" / "f.txt") == "two\n");
+    assert(out.find("(cloned)") != std::string::npos && out.find("Template: assessment") != std::string::npos);
+    std::string md = slurp(GliaPaths::repoWorkflowFile("proj", "assessment"));
+    assert(md.find("# survey") != std::string::npos);
+    assert(md.find("proj README") != std::string::npos);
+    assert(md.find('{') == std::string::npos);        // every token substituted
+    assert(md.find((g_home / "workspace" / "proj").string()) != std::string::npos);
+    assert(!fs::exists(GliaPaths::workflowFile()));   // the personal workflow is untouched
+    assert(currentBranch("proj") != "");              // no --commit: stays on the default branch
+    assert(currentBranch("proj").rfind("glia/", 0) != 0);
+    std::cout << "test_repo_clones_and_creates_custom_list passed." << std::endl;
+}
+
+void test_repo_commit_pins_checkout_on_new_branch() {
+    enterHome();
+    auto [origin, sha] = makeOrigin("pinned");
+    std::string out, shortSha = sha.substr(0, 12);
+    assert(runRepo({{"--repo", origin}, {"--commit", sha}, {"--template", "feature"}}, {"workflow"}, &out).code == ExitCode::Success);
+    assert(slurp(g_home / "workspace" / "pinned" / "f.txt") == "one\n");
+    assert(currentBranch("pinned") == "glia/feature-" + shortSha);
+    assert(out.find("Branch: glia/feature-" + shortSha) != std::string::npos);
+    std::string md = slurp(GliaPaths::repoWorkflowFile("pinned", "feature"));
+    assert(md.find("at " + shortSha) != std::string::npos);
+    assert(md.find("on glia/feature-" + shortSha) != std::string::npos);
+
+    // Re-running switches back to the branch without losing work committed on it.
+    fs::path clone = g_home / "workspace" / "pinned";
+    writeFile(clone / "f.txt", "work\n");
+    std::string git = "git -C '" + clone.string() + "' -c user.name=t -c user.email=t@t ";
+    assert(std::system((git + "commit -qam work").c_str()) == 0);
+    assert(std::system((git + "checkout -q --detach").c_str()) == 0);
+    assert(runRepo({{"--repo", origin}, {"--commit", sha}, {"--template", "feature"}}).code == ExitCode::Success);
+    assert(currentBranch("pinned") == "glia/feature-" + shortSha);
+    assert(slurp(clone / "f.txt") == "work\n");
+
+    // An unknown commit is an error and creates no list or branch.
+    auto [origin2, sha2] = makeOrigin("bad");
+    auto res = runRepo({{"--repo", origin2}, {"--commit", "0123456789abcdef0123456789abcdef01234567"}});
+    assert(res.code != ExitCode::Success);
+    assert(RepoTemplates::listsFor("bad").empty());
+    assert(currentBranch("bad").rfind("glia/", 0) != 0);
+    std::cout << "test_repo_commit_pins_checkout_on_new_branch passed." << std::endl;
+}
+
+void test_builtin_templates_each_create_their_own_list() {
+    enterHome();
+    auto [origin, sha] = makeOrigin("multi");
+    const std::vector<std::pair<std::string, std::string>> expected = {
+        {"assessment", "# analysis"}, {"feature", "# release"}, {"testing", "# coverage"}, {"merge", "# integration"}};
+    for (const auto& [name, heading] : expected) {
+        assert(runRepo({{"--repo", origin}, {"--template", name}}).code == ExitCode::Success);
+        std::string md = slurp(GliaPaths::repoWorkflowFile("multi", name));
+        assert(md.find(heading) != std::string::npos);
+        assert(md.find('{') == std::string::npos);
+    }
+    assert(RepoTemplates::listsFor("multi").size() == 4);
+
+    // Template aliases resolve, and the lists stay independent.
+    assert(runRepo({{"--repo", "multi"}, {"--template", "merge"}}, {"workflow", "update", "int3", "*"}).code == ExitCode::Success);
+    assert(slurp(GliaPaths::repoWorkflowFile("multi", "merge")).find("* Merge ") != std::string::npos);
+    assert(slurp(GliaPaths::repoWorkflowFile("multi", "feature")).find("* ") == std::string::npos);
+
+    // With several lists: status summarises them, anything that needs one list asks.
+    std::string out;
+    assert(runRepo({{"--repo", "multi"}}, {"workflow"}, &out).code == ExitCode::Success);
+    assert(out.find("merge") != std::string::npos && out.find("1/9") != std::string::npos);
+    assert(runRepo({{"--repo", "multi"}}, {"workflow", "update", "int1"}).code == ExitCode::UsageError);
+    assert(runRepo({{"--repo", "multi"}, {"--commit", sha}}).code == ExitCode::UsageError);
+    assert(currentBranch("multi").rfind("glia/", 0) != 0);
+    std::cout << "test_builtin_templates_each_create_their_own_list passed." << std::endl;
+}
+
+void test_repo_rerun_keeps_progress_and_actions_apply() {
+    enterHome();
+    auto [origin, sha] = makeOrigin("again");
+    assert(runRepo({{"--repo", origin}, {"--template", "testing"}}).code == ExitCode::Success);
+    // The only list is selected without --template.
+    assert(runRepo({{"--repo", "again"}}, {"workflow", "update", "base1", "*"}).code == ExitCode::Success);
+    std::string out;
+    assert(runRepo({{"--repo", origin}}, {"workflow"}, &out).code == ExitCode::Success);
+    assert(out.find("(existing clone)") != std::string::npos && out.find("kept existing") != std::string::npos);
+    std::string file = GliaPaths::repoWorkflowFile("again", "testing");
+    assert(slurp(file).find("* Build again") != std::string::npos);
+    // Archiving a repo list resets it from the instantiated template.
+    assert(runRepo({{"--repo", "again"}}, {"workflow", "archive"}).code == ExitCode::Success);
+    fs::path archived = fs::path(GliaPaths::archiveDir()) / (Archiver::today() + "-1") / "repos" / "again" / "testing.md";
+    assert(slurp(archived).find("* Build again") != std::string::npos);
+    std::string reset = slurp(file);
+    assert(reset.find("- Build again") != std::string::npos && reset.find('{') == std::string::npos);
+    std::cout << "test_repo_rerun_keeps_progress_and_actions_apply passed." << std::endl;
+}
+
+void test_repo_rejects_unusable_input() {
+    enterHome();
+    assert(runRepo({{"--repo", ""}}).code == ExitCode::UsageError);
+    assert(runRepo({{"--commit", "abc"}}).code == ExitCode::UsageError);
+    assert(runRepo({{"--template", "feature"}}).code == ExitCode::UsageError);
+    auto [origin, sha] = makeOrigin("x");
+    assert(runRepo({{"--repo", origin}, {"--commit", ""}}).code == ExitCode::UsageError);
+    assert(runRepo({{"--repo", origin}, {"--template", ""}}).code == ExitCode::UsageError);
+    assert(runRepo({{"--repo", "missing"}}).code != ExitCode::Success);
+    // A bad template is caught before anything is cloned, and can't escape the directory.
+    assert(runRepo({{"--repo", origin}, {"--template", "nope"}}).code == ExitCode::UsageError);
+    assert(runRepo({{"--repo", origin}, {"--template", "../../evil"}}).code == ExitCode::UsageError);
+    assert(!fs::exists(g_home / "workspace" / "x"));
+    // Shell metacharacters in the URL reach git as data, never the shell.
+    std::string marker = (g_home / "pwned").string();
+    assert(runRepo({{"--repo", "/nonexistent/';touch " + marker + ";'/repo"}}).code != ExitCode::Success);
+    assert(runRepo({{"--repo", "/nonexistent/$(touch " + marker + ")/repo"}}).code != ExitCode::Success);
+    assert(!fs::exists(marker));
+    // A leading dash can't be passed through to git as an option.
+    assert(runRepo({{"--repo", origin}, {"--commit", "--upload-pack=x"}}).code != ExitCode::Success);
+    // An existing clone of something else is never silently reused.
+    assert(runRepo({{"--repo", origin}}).code == ExitCode::Success);
+    auto [other, sha2] = makeOrigin("elsewhere/x");
+    assert(runRepo({{"--repo", other}}).code != ExitCode::Success);
+    // Neither is a non-repo directory, while an empty placeholder is cloned into.
+    writeFile(g_home / "workspace" / "plain" / "keep.txt", "keep\n");
+    auto [plain, sha3] = makeOrigin("plain");
+    assert(runRepo({{"--repo", plain}}).code != ExitCode::Success);
+    assert(slurp(g_home / "workspace" / "plain" / "keep.txt") == "keep\n");
+    fs::create_directories(g_home / "workspace" / "hollow");
+    auto [hollow, sha4] = makeOrigin("hollow");
+    assert(runRepo({{"--repo", hollow}}).code == ExitCode::Success);
+    assert(fs::exists(g_home / "workspace" / "hollow" / ".git"));
+    std::cout << "test_repo_rejects_unusable_input passed." << std::endl;
+}
+
+void test_templates_are_configurable() {
+    enterHome();
+    fs::path dir = GliaPaths::templateDir();
+    // A custom template, with every token.
+    writeFile(dir / "audit.conf", "stage plan pl\ntask plan Plan {repo} at {commit} on {branch} in {path}\n");
+    auto [origin, sha] = makeOrigin("conf");
+    assert(runRepo({{"--repo", origin}, {"--commit", sha}, {"--template", "audit"}}).code == ExitCode::Success);
+    std::string shortSha = sha.substr(0, 12);
+    std::string md = slurp(GliaPaths::repoWorkflowFile("conf", "audit"));
+    assert(md.find("- Plan conf at " + shortSha + " on glia/audit-" + shortSha + " in ") != std::string::npos);
+    assert(currentBranch("conf") == "glia/audit-" + shortSha);
+    // A file named after a built-in replaces it.
+    writeFile(dir / "merge.conf", "stage land\ntask land Land {repo}\n");
+    assert(runRepo({{"--repo", origin}, {"--template", "merge"}}).code == ExitCode::Success);
+    md = slurp(GliaPaths::repoWorkflowFile("conf", "merge"));
+    assert(md.find("- Land conf") != std::string::npos && md.find("# integration") == std::string::npos);
+    // A template without stages is an error rather than an empty list.
+    writeFile(dir / "broken.conf", "task plan Orphan\n");
+    assert(runRepo({{"--repo", origin}, {"--template", "broken"}}).code == ExitCode::UsageError);
+    // workflow.conf configures the personal workflow only.
+    writeFile(GliaPaths::configFile(), "stage plan pl\ntask plan Personal\n");
+    assert(runRepo({{"--repo", origin}, {"--template", "testing"}}).code == ExitCode::Success);
+    assert(slurp(GliaPaths::repoWorkflowFile("conf", "testing")).find("Personal") == std::string::npos);
+    // The listing covers built-in and custom templates.
+    std::string out;
+    assert(runRepo({}, {"workflow", "templates"}, &out).code == ExitCode::Success);
+    for (const char* name : {"assessment", "feature", "testing", "merge", "audit"})
+        assert(out.find(name) != std::string::npos);
+    std::cout << "test_templates_are_configurable passed." << std::endl;
+}
+
+void test_help_and_templates_have_no_side_effects() {
+    enterHome();
+    assert(runRepo({}, {"workflow", "help"}).code == ExitCode::Success);
+    assert(runRepo({}, {"workflow", "templates"}).code == ExitCode::Success);
+    assert(!fs::exists(GliaPaths::workflowFile()));
+    std::cout << "test_help_and_templates_have_no_side_effects passed." << std::endl;
+}
+
+void test_parser_exposes_options() {
+    glia::cli::ArgumentParser p;
+    const char* argv[] = {"glia", "workflow", "--repo", "url", "--commit=abc", "update", "--bare"};
+    p.parse(7, const_cast<char**>(argv));
+    auto opts = p.getOptions();
+    assert(opts.at("--repo") == "url" && opts.at("--commit") == "abc" && opts.at("--bare").empty());
+    assert((p.getPositional() == std::vector<std::string>{"workflow", "update"}));
+    std::cout << "test_parser_exposes_options passed." << std::endl;
+}
+
 int main() {
     g_home = fs::temp_directory_path() / ("glia_unit_" + std::to_string(::getpid()));
     setenv("GLIA_HOME", g_home.c_str(), 1);
@@ -386,6 +626,16 @@ int main() {
     test_taskbox_context();
     test_review_terms();
     test_clean_archives_and_resets();
+    test_repo_name_from_spec();
+    test_repo_clones_and_creates_custom_list();
+    test_repo_commit_pins_checkout_on_new_branch();
+    test_builtin_templates_each_create_their_own_list();
+    test_repo_rerun_keeps_progress_and_actions_apply();
+    test_repo_rejects_unusable_input();
+    test_templates_are_configurable();
+    test_help_and_templates_have_no_side_effects();
+    test_parser_exposes_options();
+    fs::current_path(fs::temp_directory_path());
     fs::remove_all(g_home);
     std::cout << "All workflow command tests passed." << std::endl;
     return 0;

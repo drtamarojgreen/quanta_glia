@@ -36,7 +36,7 @@ def clone_repo(repo_url):
 
     # If not a local directory, assume it's a git repository URL
     try:
-        subprocess.run(["git", "clone", "--depth=1", repo_url, str(dest_path)], check=True)
+        subprocess.run(["git", "clone", "--depth=1", "--", repo_url, str(dest_path)], check=True)
         logging.info(f"Cloned repo: {repo_url}")
         return dest_path
     except subprocess.CalledProcessError:

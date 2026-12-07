@@ -1,3 +1,4 @@
+#include "../util/shell_utils.h"
 #include "environment.h"
 #include <filesystem>
 #include <cstdlib>
@@ -25,6 +26,6 @@ void Environment::copySource(const std::string& srcDir) {
 }
 
 int Environment::runCommand(const std::string& command) {
-    std::string fullCommand = "cd " + workingDir + " && " + command;
+    std::string fullCommand = "cd " + glia::util::shellQuote(workingDir) + " && " + command;
     return std::system(fullCommand.c_str());
 }

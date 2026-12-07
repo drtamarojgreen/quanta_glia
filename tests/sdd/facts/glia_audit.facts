@@ -21,14 +21,24 @@ Is robust_audit_repetition_code = 0
 Is robust_audit_commits_code = 0
 
 # Scoring and Structural Audit
-Is total_restrictions_violations = 163
-Is glia_health_index = 0.837
-Is glia_signal_noise_ratio = 13.07
+# Measured on a clean tree, with the same settings as "glia score" and this repository's
+# data/bypass.xml applied, so any source change moves these. Values are the card's first
+# measurement, before it adds its own fixture files.
+Is total_restrictions_violations = 0
+Is glia_health_index = 1
+Is glia_signal_noise_ratio = 168.622
 Is glia_scoring_action = STABLE
+Is score_penalty_violation_delta = 2
+
+# This repository's exceptions, from data/bypass.xml
+Is bypass_entries = 180
+Is bypass_invalid_entries = 0
+Is bypassed_violations = 276
+Is bypass_unused_entries = 0
 
 Is tui_name = status
 Is tui_desc_size = 28
-Is tui_logic_marker_count = 20
+Is tui_logic_marker_count = 22
 Is tui_command_palette_logic_marker = 1
 Is tui_status_bar_logic_marker = 1
 Is tui_modal_logic_marker = 1

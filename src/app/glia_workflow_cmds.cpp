@@ -1,4 +1,6 @@
 #include "glia_workflow_cmds.h"
+#include "../util/fs_utils.h"
+#include "../util/shell_utils.h"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -110,6 +112,10 @@ std::string fitColumn(std::string s, size_t width) {
 
 std::string resultLabel(int n) { return std::to_string(n) + (n == 1 ? " result" : " results"); }
 
+std::string relativeToWorkflowDir(const std::string& file) {
+    return fs::path(file).lexically_relative(GliaPaths::workflowDir()).generic_string();
+}
+
 const CommandMetadata* workflowMeta(CommandRegistry* reg, const CommandMetadata& own) {
     if (!own.lists.empty() || own.name == "workflow") return &own;
     if (reg) {
@@ -121,33 +127,21 @@ const CommandMetadata* workflowMeta(CommandRegistry* reg, const CommandMetadata&
 } // namespace
 
 // ================================================================ paths ===
-std::string GliaPaths::home() {
-    if (const char* override_ = std::getenv("GLIA_HOME")) {
-        if (*override_) return expandUser(override_);
-    }
-    const char* h = std::getenv("HOME");
-#ifdef _WIN32
-    if (!h) h = std::getenv("USERPROFILE");
-#endif
-    std::string base = h ? h : fs::temp_directory_path().string();
-    return (fs::path(base) / ".glia").string();
-}
+std::string GliaPaths::home() { return glia::util::gliaHome(); }
 std::string GliaPaths::workflowDir() { return (fs::path(home()) / "workflow").string(); }
 std::string GliaPaths::archiveDir() { return (fs::path(home()) / "archive").string(); }
 std::string GliaPaths::workflowFile() { return (fs::path(workflowDir()) / "workflow.md").string(); }
 std::string GliaPaths::taskboxFile() { return (fs::path(workflowDir()) / "taskbox.env").string(); }
 std::string GliaPaths::configFile() { return (fs::path(home()) / "workflow.conf").string(); }
-
-std::string GliaPaths::expandUser(const std::string& path) {
-    if (path.empty() || path[0] != '~') return path;
-    if (path.size() > 1 && path[1] != '/' && path[1] != '\\') return path;
-    const char* h = std::getenv("HOME");
-#ifdef _WIN32
-    if (!h) h = std::getenv("USERPROFILE");
-#endif
-    if (!h) return path;
-    return std::string(h) + path.substr(1);
+std::string GliaPaths::templateDir() { return (fs::path(home()) / "templates").string(); }
+std::string GliaPaths::repoWorkflowDir(const std::string& repo) {
+    return (fs::path(workflowDir()) / "repos" / repo).string();
 }
+std::string GliaPaths::repoWorkflowFile(const std::string& repo, const std::string& tmpl) {
+    return (fs::path(repoWorkflowDir(repo)) / (tmpl + ".md")).string();
+}
+
+std::string GliaPaths::expandUser(const std::string& path) { return glia::util::expandUser(path); }
 
 // =============================================================== config ===
 WorkflowConfig WorkflowConfig::defaultSdlc() {
@@ -243,6 +237,25 @@ WorkflowConfig WorkflowConfig::resolve(const CommandMetadata* meta) {
     WorkflowConfig c = defaultSdlc();
     if (meta) c.applyMetadata(*meta);
     c.loadFromFile(GliaPaths::configFile());
+    return c;
+}
+
+WorkflowConfig WorkflowConfig::forRepo(const RepoTarget& target) const {
+    const std::vector<std::pair<std::string, std::string>> tokens = {
+        {"{repo}", target.name}, {"{commit}", target.commit},
+        {"{branch}", target.branch}, {"{path}", target.path}};
+    WorkflowConfig c = *this;
+    c.templateTasks.clear();
+    for (const auto& [stage, tasks] : templateTasks) {
+        for (std::string text : tasks) {
+            for (const auto& [token, value] : tokens) {
+                for (size_t pos = text.find(token); pos != std::string::npos;
+                     pos = text.find(token, pos + value.size()))
+                    text.replace(pos, token.size(), value);
+            }
+            c.templateTasks[stage].push_back(text);
+        }
+    }
     return c;
 }
 
@@ -353,29 +366,278 @@ bool WorkflowDocument::allComplete() const {
 }
 
 // ================================================================ store ===
-WorkflowStore::WorkflowStore(WorkflowConfig cfg) : m_cfg(std::move(cfg)) {}
+WorkflowStore::WorkflowStore(WorkflowConfig cfg, std::string file)
+    : m_cfg(std::move(cfg)), m_file(file.empty() ? GliaPaths::workflowFile() : std::move(file)) {}
 
 bool WorkflowStore::ensure() {
     std::error_code ec;
-    fs::create_directories(GliaPaths::workflowDir(), ec);
-    if (!fs::is_directory(GliaPaths::workflowDir())) return false;
-    if (!fs::exists(GliaPaths::workflowFile())) return save(WorkflowDocument::fromTemplate(m_cfg));
+    fs::path dir = fs::path(m_file).parent_path();
+    fs::create_directories(dir, ec);
+    if (!fs::is_directory(dir)) return false;
+    if (!fs::exists(m_file)) return save(WorkflowDocument::fromTemplate(m_cfg));
     return true;
 }
 
 WorkflowDocument WorkflowStore::load() {
     ensure();
-    std::ifstream f(GliaPaths::workflowFile());
+    std::ifstream f(m_file);
     return WorkflowDocument::parse(f, m_cfg);
 }
 
 bool WorkflowStore::save(const WorkflowDocument& doc) {
     std::error_code ec;
-    fs::create_directories(GliaPaths::workflowDir(), ec);
-    std::ofstream f(GliaPaths::workflowFile(), std::ios::trunc);
+    fs::create_directories(fs::path(m_file).parent_path(), ec);
+    std::ofstream f(m_file, std::ios::trunc);
     if (!f.is_open()) return false;
     f << doc.serialize();
     return static_cast<bool>(f);
+}
+
+// =========================================================== repository ===
+namespace {
+
+// Runs git with every argument quoted, so a URL is never interpreted by the shell.
+glia::util::ExecResult runGit(const std::vector<std::string>& args) {
+    std::string cmd = "git";
+    for (const auto& a : args) cmd += " " + glia::util::shellQuote(a);
+    cmd += " 2>&1";
+    auto res = glia::util::exec(cmd.c_str());
+    res.output = trim(res.output);
+    return res;
+}
+
+std::string stripRepoSuffix(std::string s) {
+    auto stripSlashes = [&] { while (!s.empty() && (s.back() == '/' || s.back() == '\\')) s.pop_back(); };
+    stripSlashes();
+    if (s.size() >= 4 && s.compare(s.size() - 4, 4, ".git") == 0) s.resize(s.size() - 4);
+    stripSlashes();
+    return s;
+}
+
+// Local paths compare by location, URLs by text without a trailing ".git" or "/".
+std::string comparableRemote(const std::string& remote) {
+    std::error_code ec;
+    if (fs::exists(remote, ec)) {
+        fs::path p = fs::weakly_canonical(remote, ec);
+        if (!ec) return stripRepoSuffix(p.string());
+    }
+    return stripRepoSuffix(remote);
+}
+
+} // namespace
+
+std::string RepoWorkspace::nameFromSpec(const std::string& spec) {
+    std::string s = stripRepoSuffix(trim(spec));
+    auto cut = s.find_last_of("/\\:");
+    std::string name = cut == std::string::npos ? s : s.substr(cut + 1);
+    if (name.empty() || name == "." || name == "..") return "";
+    for (unsigned char c : name)
+        if (!std::isalnum(c) && c != '.' && c != '_' && c != '-') return "";
+    return name;
+}
+
+bool RepoWorkspace::prepare(const std::string& spec, const std::string& commit, const std::string& tmpl,
+                            RepoTarget& out, std::string& error) {
+    if (!commit.empty() && commit[0] == '-') { error = "Invalid commit: " + commit; return false; }
+    std::string name = nameFromSpec(spec);
+    if (name.empty()) { error = "Cannot derive a repository name from: " + spec; return false; }
+
+    std::error_code ec;
+    bool bareName = spec.find_first_of("/\\:") == std::string::npos;
+    fs::path dest = fs::absolute(fs::path("workspace") / name, ec);
+    if (ec) { error = "Unable to resolve workspace path: " + ec.message(); return false; }
+    std::string destStr = dest.string();
+
+    out = RepoTarget{};
+    out.name = name;
+    out.path = destStr;
+
+    // Test .git directly: inside this project an empty workspace/<name> placeholder
+    // would otherwise resolve to the enclosing repository.
+    if (fs::exists(dest / ".git", ec)) {
+        if (!bareName) {
+            auto origin = runGit({"-C", destStr, "remote", "get-url", "origin"});
+            if (origin.exitCode != 0 || comparableRemote(origin.output) != comparableRemote(spec)) {
+                error = "workspace/" + name + " already exists with a different origin (" +
+                        (origin.exitCode == 0 ? origin.output : "none") + ")";
+                return false;
+            }
+        }
+    } else if (bareName) {
+        error = "No clone named " + name + " under workspace/; pass its URL to clone it";
+        return false;
+    } else if (fs::exists(dest, ec) && !fs::is_empty(dest, ec)) {
+        error = "workspace/" + name + " exists and is not a git repository";
+        return false;
+    } else {
+        auto clone = runGit({"clone", "--", spec, destStr});
+        if (clone.exitCode != 0) {
+            error = "Failed to clone " + spec + ": " + clone.output;
+            return false;
+        }
+        out.cloned = true;
+    }
+
+    if (!commit.empty()) {
+        // The commit may be absent locally, or only reachable by fetching it directly.
+        auto target = runGit({"-C", destStr, "rev-parse", "--verify", "--quiet", commit + "^{commit}"});
+        if (target.exitCode != 0) {
+            auto fetch = runGit({"-C", destStr, "fetch", "origin", commit});
+            if (fetch.exitCode != 0) {
+                error = "Commit " + commit + " not found in " + name + ": " + fetch.output;
+                return false;
+            }
+            target = runGit({"-C", destStr, "rev-parse", "--verify", "--quiet", "FETCH_HEAD^{commit}"});
+            if (target.exitCode != 0) {
+                error = "Commit " + commit + " not found in " + name;
+                return false;
+            }
+        }
+        // An existing branch is switched to, not reset, so work on it is kept.
+        out.commit = target.output.substr(0, 12);
+        out.branch = "glia/" + tmpl + "-" + out.commit;
+        bool exists = runGit({"-C", destStr, "rev-parse", "--verify", "--quiet", "refs/heads/" + out.branch}).exitCode == 0;
+        auto checkout = exists ? runGit({"-C", destStr, "checkout", "--quiet", out.branch})
+                               : runGit({"-C", destStr, "checkout", "--quiet", "-b", out.branch, target.output});
+        if (checkout.exitCode != 0) {
+            error = "Failed to check out " + out.branch + " in " + name + ": " + checkout.output;
+            return false;
+        }
+        return true;
+    }
+
+    auto head = runGit({"-C", destStr, "rev-parse", "--verify", "--quiet", "--short=12", "HEAD"});
+    out.commit = head.exitCode == 0 ? head.output : "HEAD";
+    auto branch = runGit({"-C", destStr, "symbolic-ref", "--quiet", "--short", "HEAD"});
+    out.branch = branch.exitCode == 0 ? branch.output : "HEAD";
+    return true;
+}
+
+// ============================================================ templates ===
+namespace {
+
+const std::vector<std::pair<std::string, std::string>>& builtinTemplates() {
+    static const std::vector<std::pair<std::string, std::string>> templates = {
+        {"assessment", R"(
+stage survey sur
+task survey Review the {repo} README and documentation at commit {commit}
+task survey Map the module structure and public interfaces of {repo}
+task survey Identify the build system, dependencies and supported platforms of {repo}
+stage analysis ana
+task analysis Build {repo} from {path} and record any failures
+task analysis Run the {repo} test suite and record the baseline at {commit}
+task analysis Note code quality, security and maintenance risks in {repo}
+stage report rep
+task report Summarize the {repo} findings with their severity
+task report Recommend and prioritize next steps for {repo}
+)"},
+        {"feature", R"(
+stage requirements req
+task requirements Define the goal and acceptance criteria of the {repo} feature
+task requirements Identify the {repo} modules and interfaces the feature affects
+stage design des
+task design Design the change against {repo} at {commit}
+task design Record the design decisions and trade-offs
+stage development dev
+task development Implement the feature on {branch}
+task development Update the {repo} documentation for the feature
+stage test test
+task test Add tests covering the feature
+task test Run the full {repo} test suite on {branch}
+stage release rel
+task release Open a pull request from {branch}
+task release Address the review feedback
+)"},
+        {"testing", R"(
+stage baseline base
+task baseline Build {repo} from {path}
+task baseline Run the existing {repo} test suite at {commit} and record the results
+task baseline Record the failing and flaky {repo} tests
+stage coverage cov
+task coverage Measure the {repo} test coverage
+task coverage Identify the untested, high-risk paths in {repo}
+stage implementation impl
+task implementation Add tests for the highest-risk gaps on {branch}
+task implementation Fix or document the failures the new tests find
+stage automation auto
+task automation Run the {repo} test suite in continuous integration
+task automation Document how to run the {repo} tests
+)"},
+        {"merge", R"(
+stage preparation prep
+task preparation Update {branch} with the latest target branch
+task preparation Resolve any merge conflicts on {branch}
+stage verification ver
+task verification Build {repo} and run its test suite on {branch}
+task verification Review the full diff of {branch} against the target branch
+stage integration int
+task integration Open or update the pull request for {branch}
+task integration Obtain the required approvals
+task integration Merge {branch} into the target branch
+stage cleanup cln
+task cleanup Confirm the target branch builds and passes its tests after the merge
+task cleanup Delete {branch}
+)"},
+    };
+    return templates;
+}
+
+// Template names become file and branch name components.
+bool validTemplateName(const std::string& name) {
+    if (name.empty()) return false;
+    for (unsigned char c : name)
+        if (!std::isalnum(c) && c != '_' && c != '-') return false;
+    return true;
+}
+
+std::vector<std::string> stemsIn(const std::string& dir, const std::string& extension) {
+    std::vector<std::string> stems;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(dir, ec)) {
+        if (entry.path().extension() == extension && validTemplateName(entry.path().stem().string()))
+            stems.push_back(entry.path().stem().string());
+    }
+    std::sort(stems.begin(), stems.end());
+    return stems;
+}
+
+} // namespace
+
+bool RepoTemplates::isBuiltin(const std::string& name) {
+    for (const auto& [builtin, text] : builtinTemplates()) if (builtin == name) return true;
+    return false;
+}
+
+std::vector<std::string> RepoTemplates::names() {
+    std::vector<std::string> out;
+    for (const auto& [builtin, text] : builtinTemplates()) out.push_back(builtin);
+    for (const auto& custom : stemsIn(GliaPaths::templateDir(), ".conf"))
+        if (!isBuiltin(custom)) out.push_back(custom);
+    return out;
+}
+
+bool RepoTemplates::load(const std::string& name, WorkflowConfig& out, std::string& error) {
+    if (!validTemplateName(name)) { error = "Invalid template name: " + name; return false; }
+    out = WorkflowConfig{};
+    fs::path custom = fs::path(GliaPaths::templateDir()) / (name + ".conf");
+    if (fs::exists(custom)) {
+        std::ifstream f(custom);
+        if (!out.loadFromStream(f)) { error = "Template defines no stages: " + custom.string(); return false; }
+        return true;
+    }
+    for (const auto& [builtin, text] : builtinTemplates()) {
+        if (builtin == name) {
+            std::istringstream in(text);
+            out.loadFromStream(in);
+            return true;
+        }
+    }
+    error = "Unknown template: " + name;
+    return false;
+}
+
+std::vector<std::string> RepoTemplates::listsFor(const std::string& repo) {
+    return stemsIn(GliaPaths::repoWorkflowDir(repo), ".md");
 }
 
 // ============================================================== archive ===
@@ -412,6 +674,8 @@ std::string Archiver::archiveWorkflow(const std::vector<std::string>& onlyFiles)
     } else {
         for (const auto& f : onlyFiles) {
             if (fs::exists(src / f))
+                fs::create_directories((dest / f).parent_path(), ec);
+            if (!ec && fs::exists(src / f))
                 fs::copy(src / f, dest / f, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
             if (ec) break;
         }
@@ -674,8 +938,8 @@ std::string WorkflowCommand::ask(const std::string& prompt) const {
     return line;
 }
 
-void WorkflowCommand::printStatus(const WorkflowDocument& doc) const {
-    out() << "Workflow: " << GliaPaths::workflowFile() << "\n";
+void WorkflowCommand::printStatus(const WorkflowDocument& doc, const std::string& file) const {
+    out() << "Workflow: " << file << "\n";
     for (size_t s = 0; s < doc.sections.size(); ++s) {
         const auto& sec = doc.sections[s];
         int done = 0;
@@ -696,18 +960,119 @@ void WorkflowCommand::offerArchive(WorkflowStore& store, const WorkflowDocument&
         out() << "Workflow kept.\n";
         return;
     }
-    std::string dest = Archiver::archiveWorkflow({"workflow.md"});
+    std::string dest = Archiver::archiveWorkflow({relativeToWorkflowDir(store.file())});
     if (dest.empty()) { out() << "Archive failed.\n"; return; }
     store.save(WorkflowDocument::fromTemplate(store.config()));
     out() << "Workflow archived to " << dest << "\n";
 }
 
 CommandResult WorkflowCommand::execute(const std::vector<std::string>& args) {
-    WorkflowStore store(WorkflowConfig::resolve(workflowMeta(m_registry, m_meta)));
-    if (!store.ensure())
-        return {ExitCode::FilesystemError, "Unable to create " + GliaPaths::workflowDir()};
-    WorkflowDocument doc = store.load();
     std::string sub = args.size() > 1 ? lower(args[1]) : "status";
+
+    if (sub == "help") {
+        out() << "Usage:\n"
+                 "  glia workflow                      Show workflow status\n"
+                 "  glia workflow edit                 Step through tasks and edit (Enter keeps)\n"
+                 "  glia workflow edit dev2 \"text\"     Replace the 2nd development task\n"
+                 "  glia workflow delete req1          Delete the 1st requirement\n"
+                 "  glia workflow add des [\"text\"]     Add a design task (prompts if no text)\n"
+                 "  glia workflow update               Step through tasks and set * or -\n"
+                 "  glia workflow update dev2 [*|-]    Set (or toggle) a task status\n"
+                 "  glia workflow archive              Archive the workflow now\n"
+                 "  glia workflow templates            List the repository task-list templates\n"
+                 "\n"
+                 "Repository task lists:\n"
+                 "  glia workflow --repo URL [--commit SHA] [--template NAME] [ACTION ...]\n"
+                 "      Clone URL into workspace/<name> (reused if present) and create\n"
+                 "      ~/.glia/workflow/repos/<name>/<template>.md. --commit pins the checkout\n"
+                 "      to SHA on a new branch, glia/<template>-<sha>. --template selects\n"
+                 "      assessment (default), feature, testing, merge or a custom template.\n"
+                 "      ACTION is any action above, applied to that list; --repo <name> selects\n"
+                 "      an existing clone.\n";
+        return {ExitCode::Success, ""};
+    }
+
+    if (sub == "templates") {
+        out() << "Repository task-list templates (default: " << RepoTemplates::defaultName() << "):\n";
+        for (const auto& name : RepoTemplates::names()) {
+            bool custom = fs::exists(fs::path(GliaPaths::templateDir()) / (name + ".conf"));
+            out() << "  " << std::left << std::setw(14) << name << std::setw(11)
+                  << (custom ? "custom" : "built-in");
+            WorkflowConfig tmpl;
+            std::string err;
+            if (RepoTemplates::load(name, tmpl, err)) {
+                for (size_t i = 0; i < tmpl.stages.size(); ++i)
+                    out() << (i ? ", " : "") << tmpl.stages[i].name << " (" << tmpl.stages[i].alias << ")";
+            } else {
+                out() << err;
+            }
+            out() << "\n";
+        }
+        out() << "Add or override templates in " << GliaPaths::templateDir() << "/<name>.conf\n";
+        return {ExitCode::Success, ""};
+    }
+
+    WorkflowConfig cfg = WorkflowConfig::resolve(workflowMeta(m_registry, m_meta));
+    std::string listFile, tmplName;
+    RepoTarget repo;
+    auto repoOpt = m_options.find("--repo");
+    auto commitOpt = m_options.find("--commit");
+    auto tmplOpt = m_options.find("--template");
+    bool hasCommit = commitOpt != m_options.end(), hasTmpl = tmplOpt != m_options.end();
+    if (repoOpt != m_options.end()) {
+        if (repoOpt->second.empty()) return {ExitCode::UsageError, "--repo needs a repository URL or path"};
+        if (hasCommit && commitOpt->second.empty())
+            return {ExitCode::UsageError, "--commit needs a commit, tag or branch"};
+        if (hasTmpl && tmplOpt->second.empty()) return {ExitCode::UsageError, "--template needs a template name"};
+        std::string repoName = RepoWorkspace::nameFromSpec(repoOpt->second);
+        if (repoName.empty()) return {ExitCode::UsageError, "Cannot derive a repository name from: " + repoOpt->second};
+
+        // Without --template: the repository's only list, or the default if it has none.
+        auto lists = RepoTemplates::listsFor(repoName);
+        if (hasTmpl) tmplName = tmplOpt->second;
+        else if (lists.size() == 1) tmplName = lists.front();
+        else if (lists.empty()) tmplName = RepoTemplates::defaultName();
+        if (tmplName.empty()) {
+            bool isStatus = sub == "status" || sub == "show" || sub == "list";
+            if (!isStatus || hasCommit)
+                return {ExitCode::UsageError, repoName + " has several task lists; choose one with --template",
+                        "", {"Lists: " + joinFrom(lists, 0)}};
+            out() << "Task lists for " << repoName << ":\n";
+            for (const auto& name : lists) {
+                std::string file = GliaPaths::repoWorkflowFile(repoName, name);
+                std::ifstream f(file);
+                WorkflowDocument doc = WorkflowDocument::parse(f, cfg);
+                out() << "  " << std::left << std::setw(14) << name << std::setw(8)
+                      << (std::to_string(doc.completedTasks()) + "/" + std::to_string(doc.totalTasks())) << file << "\n";
+            }
+            return {ExitCode::Success, std::to_string(lists.size()) + " task lists"};
+        }
+
+        // Check the template first so a typo doesn't leave a clone behind.
+        std::string err;
+        WorkflowConfig tmpl;
+        if (!RepoTemplates::load(tmplName, tmpl, err))
+            return {ExitCode::UsageError, err, "", {"Run: glia workflow templates"}};
+        if (!RepoWorkspace::prepare(repoOpt->second, hasCommit ? commitOpt->second : "", tmplName, repo, err))
+            return {ExitCode::InternalFailure, err};
+        cfg = tmpl.forRepo(repo);
+        listFile = GliaPaths::repoWorkflowFile(repo.name, tmplName);
+    } else if (hasCommit || hasTmpl) {
+        return {ExitCode::UsageError, std::string(hasCommit ? "--commit" : "--template") + " requires --repo"};
+    }
+
+    WorkflowStore store(std::move(cfg), listFile);
+    bool listExisted = fs::exists(store.file());
+    if (!store.ensure())
+        return {ExitCode::FilesystemError, "Unable to create " + fs::path(store.file()).parent_path().string()};
+    WorkflowDocument doc = store.load();
+    if (!listFile.empty()) {
+        out() << "Repository: " << repo.path << " at " << repo.commit
+              << (repo.cloned ? " (cloned)" : " (existing clone)") << "\n"
+              << "Branch: " << repo.branch << "\n"
+              << "Template: " << tmplName << "\n"
+              << "Task list: " << (listExisted ? "kept existing " : "created ") << store.file() << "\n\n";
+    }
 
     auto needRef = [&](size_t idx, bool needTask, TaskRef& ref, std::string& err) {
         if (args.size() <= idx) { err = "Missing task reference (e.g. dev2)"; return false; }
@@ -723,22 +1088,9 @@ CommandResult WorkflowCommand::execute(const std::vector<std::string>& args) {
     };
 
     if (sub == "status" || sub == "show" || sub == "list") {
-        printStatus(doc);
+        printStatus(doc, store.file());
         offerArchive(store, doc);
         return {ExitCode::Success, "Workflow status displayed"};
-    }
-
-    if (sub == "help") {
-        out() << "Usage:\n"
-                 "  glia workflow                      Show workflow status\n"
-                 "  glia workflow edit                 Step through tasks and edit (Enter keeps)\n"
-                 "  glia workflow edit dev2 \"text\"     Replace the 2nd development task\n"
-                 "  glia workflow delete req1          Delete the 1st requirement\n"
-                 "  glia workflow add des [\"text\"]     Add a design task (prompts if no text)\n"
-                 "  glia workflow update               Step through tasks and set * or -\n"
-                 "  glia workflow update dev2 [*|-]    Set (or toggle) a task status\n"
-                 "  glia workflow archive              Archive the workflow now\n";
-        return {ExitCode::Success, ""};
     }
 
     if (sub == "edit") {
@@ -864,14 +1216,14 @@ CommandResult WorkflowCommand::execute(const std::vector<std::string>& args) {
     }
 
     if (sub == "archive") {
-        std::string dest = Archiver::archiveWorkflow({"workflow.md"});
+        std::string dest = Archiver::archiveWorkflow({relativeToWorkflowDir(store.file())});
         if (dest.empty()) return {ExitCode::FilesystemError, "Archive failed"};
         store.save(WorkflowDocument::fromTemplate(store.config()));
         return {ExitCode::Success, "Workflow archived to " + dest};
     }
 
     return {ExitCode::UsageError, "Unknown workflow action: " + args[1], "",
-            {"Use: glia workflow [status|edit|delete|add|update|archive|help]"}};
+            {"Use: glia workflow [status|edit|delete|add|update|archive|templates|help]"}};
 }
 
 // ============================================================== taskbox ===

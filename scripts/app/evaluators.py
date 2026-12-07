@@ -1,15 +1,73 @@
 """
 This module contains the core logic for running a single, atomic check.
 """
+import json
 import re
 import time
 import difflib
-from typing import Any, Dict, Tuple, List
+from typing import Any, Dict, Optional, Tuple, List
 
-# Placeholder for heavier dependencies that might be loaded optionally
-EMBEDDING_CHECK = None
-JSON_SCHEMA_CHECK = None
-CODE_TEST_CHECK = None
+from . import research_utils
+
+
+def _fenced_block(answer: str, languages: Tuple[str, ...]) -> Optional[str]:
+    """Returns the first ``` block tagged with one of the languages, or None."""
+    pattern = r"```(?:" + "|".join(languages) + r")[ \t]*\n(.*?)```"
+    match = re.search(pattern, answer, re.DOTALL)
+    return match.group(1) if match else None
+
+
+def _check_embedding(answer: str, p: Dict[str, Any]) -> Tuple[bool, str, Any]:
+    if not research_utils._SENTENCE_TRANSFORMERS_AVAILABLE:
+        return False, "sentence-transformers not installed", None
+    target = p.get("target")
+    if not target:
+        return False, "Target text is missing in params.", None
+    threshold = p.get("threshold", 0.8)
+    similarity = research_utils.embedding_similarity(answer, target)
+    ok = similarity >= threshold
+    return ok, f"sim={similarity:.3f} is {'at or above' if ok else 'below'} threshold {threshold:.3f}.", similarity
+
+
+def _check_json_schema(answer: str, p: Dict[str, Any]) -> Tuple[bool, str, Any]:
+    validator_library = research_utils.jsonschema
+    if validator_library is None:
+        return False, "jsonschema not installed", None
+    schema = p.get("schema")
+    if schema is None:
+        return False, "Schema is missing in params.", None
+    text = _fenced_block(answer, ("json", ""))
+    try:
+        document = json.loads(answer if text is None else text)
+    except json.JSONDecodeError as e:
+        return False, f"invalid json: {e}", None
+    validator_class = validator_library.validators.validator_for(schema)
+    try:
+        validator_class.check_schema(schema)
+    except validator_library.SchemaError as e:
+        return False, f"invalid schema: {e.message}", None
+    errors = sorted(validator_class(schema).iter_errors(document), key=lambda error: list(error.absolute_path))
+    if errors:
+        location = "/".join(str(part) for part in errors[0].absolute_path) or "(root)"
+        return False, f"schema validation failed at {location}: {errors[0].message}", [e.message for e in errors]
+    return True, "json schema valid", None
+
+
+def _check_code_test(answer: str, p: Dict[str, Any]) -> Tuple[bool, str, Any]:
+    code = _fenced_block(answer, ("python", "python3", "py"))
+    if code is None:
+        return False, "The answer has no ```python code block.", None
+    run = research_utils.run_code_in_docker(code, p.get("timeout_seconds", 30))
+    if "error" in run:
+        return False, run["error"], None
+    evidence = {"exit_code": run["exit_code"], "stdout": run["stdout"][:500], "stderr": run["stderr"][:500]}
+    expected_exit = p.get("exit_code", 0 if "stdout" not in p else None)
+    if expected_exit is not None and run["exit_code"] != expected_exit:
+        return False, f"Exit code {run['exit_code']}, expected {expected_exit}.", evidence
+    if "stdout" in p and run["stdout"].strip() != p["stdout"].strip():
+        return False, f"Output {run['stdout'].strip()[:100]!r}, expected {p['stdout'].strip()[:100]!r}.", evidence
+    return True, "The code ran and matched the expected result.", evidence
+
 
 def run_evaluation_point(answer: str, point: Dict[str, Any]) -> Tuple[bool, str, Any, float]:
     """
@@ -102,13 +160,12 @@ def run_evaluation_point(answer: str, point: Dict[str, Any]) -> Tuple[bool, str,
                     evidence = ''.join(diff_lines) if any(diff_lines) else f"Ratio: {ratio:.2f}"
                 result = (ok, note, evidence)
 
-        # --- Placeholders for more complex validators ---
         elif t == "embedding":
-            result = (False, "Embedding validator not yet implemented.", None)
+            result = _check_embedding(answer, p)
         elif t == "json_schema":
-            result = (False, "JSON schema validator not yet implemented.", None)
+            result = _check_json_schema(answer, p)
         elif t == "code_test":
-            result = (False, "Code test validator not yet implemented.", None)
+            result = _check_code_test(answer, p)
 
         else:
             result = (False, f"Unknown validator type: '{t}'", None)

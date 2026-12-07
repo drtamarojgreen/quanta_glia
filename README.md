@@ -15,9 +15,9 @@ Get up and running with QuantaGlia in a few simple steps.
     ```
 
 2.  **Run the bootstrap script:**
-    This script sets up the necessary environment and dependencies.
+    Name each repository to set up. Each is cloned into `workspace/` and gets a task list (see [Repository task lists](#repository-task-lists)). The [command reference](docs/instructions.md) lists every command.
     ```bash
-    bash scripts/bootstrap.sh
+    bash scripts/bootstrap.sh --repo https://github.com/org/project.git
     ```
 
 3.  **Perform a dry run of the pruner:**
@@ -149,49 +149,42 @@ The bootstrapping and testing process is designed to create a clean, multi-repos
     git clone https://github.com/drtamarojgreen/quanta_glia.git
     ```
 
-2.  **Run the Bootstrapper**: Navigate into the new directory and execute the `bootstrap.sh` script.
+2.  **Run the Bootstrapper**: Navigate into the new directory and run `bootstrap.sh` with the repositories you want. There is no default list. `--commit` pins the repository before it to a new branch, and `--template` chooses its task list.
     ```bash
     cd quanta_glia
-    bash scripts/bootstrap.sh
+    bash scripts/bootstrap.sh \
+        --repo https://github.com/org/one.git \
+        --repo https://github.com/org/two.git --commit <sha> --template feature
     ```
 
 3.  **Run Tests**:
-    After a future implementation of the `bootstrap.sh` script, the workspace would have the following structure:
+    Each repository you bootstrap gets a directory in `workspace/`, which git ignores:
     ```text
-    workspace/
-    ├── prismquanta/     (Core framework)
-    ├── quanta_alarma/   (Alerting/Monitoring)
-    ├── quanta_cerebra/  (Coordination/Orchestration)
-    ├── quanta_cogno/    (Cognitive modeling)
-    ├── quanta_dorsa/    (Data persistence/backbone)
-    ├── quanta_ethos/    (Ethical governance)
-    ├── quanta_glia/     (Knowledge curation) <-- You are here
-    ├── quanta_lista/    (Task management)
-    ├── quanta_memora/   (Memory management)
-    ├── quanta_porto/    (I/O and communication)
-    ├── quanta_pulsa/    (Heartbeat/System status)
-    ├── quanta_retina/   (Observation/Vision)
-    ├── quanta_sensa/    (Sensory input/Workflow execution)
-    ├── quanta_serene/   (State management/Serenity)
-    ├── quanta_synapse/  (Inter-agent communication)
-    └── quanta_tissu/    (Resource management/Fabric)
+    quanta_glia/
+    └── workspace/
+        ├── <repository>/
+        └── <repository>/
     ```
 
-    At that point, the entire test suite could be run from the `quanta_glia` directory using a convenience script:
+    Run the tests of every repository in the workspace from the `quanta_glia` directory:
     ```bash
-    ./test_workspace.sh
+    bash scripts/test_workspace.sh
     ```
 
 ## 🗂️ Workflow, Taskbox, Review and Clean Commands
 
-These commands keep a personal development workflow under `~/.glia` (set `GLIA_HOME` to use another base directory).
+These commands keep a personal development workflow under `~/.glia` (set `GLIA_HOME` to use another base directory). For every `glia` command, script and build target, see the [command reference](docs/instructions.md).
 
 | Path | Purpose |
 |------|---------|
 | `~/.glia/workflow/workflow.md` | Workflow, one `# heading` per stage |
+| `~/.glia/workflow/repos/<name>/<template>.md` | Task list for a repository cloned with `--repo` |
 | `~/.glia/workflow/taskbox.env` | Wildcards (`*1 "~/1/out.txt"`) and review terms (`review "term1" "term2"`) |
 | `~/.glia/archive/YYYY-MM-DD-N/` | Archived workflows (N increments per date) |
-| `~/.glia/workflow.conf` | Optional stage/template configuration |
+| `~/.glia/rules.xml` | Command definitions, installed from `data/rules.xml` by every build |
+| `data/bypass.xml` | This repository's justified exceptions to the SDD rules ([details](docs/instructions.md#bypasses)) |
+| `~/.glia/workflow.conf` | Optional stage/template configuration for `workflow.md` |
+| `~/.glia/templates/<name>.conf` | Custom or replacement repository templates |
 
 In `workflow.md`, each task line starts with `*` (completed) or `-` (still queued). If the directory or file is missing, it is created from the default C++ template. That template uses the five SDLC stages `requirements`, `design`, `development`, `test` and `maintenance`. Tasks are referenced by stage alias and position: `req`, `des`, `dev`, `test` and `main`, so `dev2` is the second development task.
 
@@ -219,7 +212,7 @@ glia review store "term1" "term2"          # replace the review terms ("add" app
 glia clean                                 # archive ~/.glia/workflow and reset it
 ```
 
-**Custom formats.** To use stages other than the SDLC, either replace the `stages` (`name|alias`) and `template` (`stage|task`) lists on the `workflow` command in `data/rules.xml`, or create `~/.glia/workflow.conf`:
+**Custom formats.** To use stages other than the SDLC, either replace the `stages` (`name|alias`) and `template` (`stage|task`) lists on the `workflow` command in `data/rules.xml` and rebuild, or create `~/.glia/workflow.conf`:
 
 ```text
 stage plan pl
@@ -231,7 +224,36 @@ task plan Define the objective
 
 Any `# heading` already present in `workflow.md` is also kept, and can be referenced by an unambiguous prefix of its name.
 
-**Tests:** `test/test_workflow.cpp` (unit, target `test_workflow`), `tests/bdd/test_workflow_commands.sh` / `tests/bdd/test_workflow_commands_bdd.py` (BDD), and the `workflow_commands` SDD card (`tests/sdd/cards/WorkflowCommandsClass.cpp`, facts in `tests/sdd/facts/workflow_commands.facts`).
+### Repository task lists
+
+`--repo` clones a repository into `workspace/<name>` and gives it a task list made from a template. Any workflow action then applies to that list.
+
+```bash
+glia workflow --repo https://github.com/org/project.git                  # clone and create an assessment list
+glia workflow --repo https://github.com/org/project.git --commit 1a2b3c --template feature
+glia workflow --repo project --template feature update dev1 "*"          # work through the list
+glia workflow templates                                                  # list the templates
+```
+
+`--commit` pins the checkout to that commit on a new branch, `glia/<template>-<sha>`. Running the command again switches back to the branch without resetting it, and keeps the list's progress.
+
+| Template | Use it for | Stages |
+|----------|-----------|--------|
+| `assessment` (default) | Evaluating a repository | survey, analysis, report |
+| `feature` | Adding a feature | requirements, design, development, test, release |
+| `testing` | Improving test coverage | baseline, coverage, implementation, automation |
+| `merge` | Merging a branch | preparation, verification, integration, cleanup |
+
+Each repository keeps one list per template, at `~/.glia/workflow/repos/<name>/<template>.md`. To add a template or replace a built-in one, create `~/.glia/templates/<name>.conf`. `{repo}`, `{commit}`, `{branch}` and `{path}` are filled in when the list is created:
+
+```text
+stage review rev
+task review Audit {repo} at {commit} on {branch}
+```
+
+See the [command reference](docs/instructions.md#repository-task-lists) for the details.
+
+**Tests:** `test/test_workflow.cpp` (unit, target `test_workflow`), `tests/bdd/test_workflow_commands.sh` / `tests/bdd/test_workflow_commands_bdd.py` (BDD; the same runner covers the other commands), and the `workflow_commands` SDD card (`tests/sdd/cards/WorkflowCommandsClass.cpp`, facts in `tests/sdd/facts/workflow_commands.facts`).
 
 ## Core Purpose
 

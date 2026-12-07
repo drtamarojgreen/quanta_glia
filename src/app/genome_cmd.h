@@ -4,8 +4,6 @@
 namespace glia::app {
 class GenomeCommand : public Command {
 public:
-    std::string name() const override { return m_meta.name; }
-    std::string description() const override { return m_meta.description; }
     glia::core::CommandResult execute(const std::vector<std::string>& args) override;
 };
 }

@@ -1,4 +1,5 @@
 #include "harvester.h"
+#include "../util/shell_utils.h"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -24,7 +25,8 @@ std::string Harvester::cloneRepo(const std::string& url, const std::string& cach
         return dest.string();
     }
 
-    std::string cmd = "git clone --depth=1 " + url + " " + dest.string() + " > /dev/null 2>&1";
+    std::string cmd = "git clone --depth=1 -- " + glia::util::shellQuote(url) + " " +
+                      glia::util::shellQuote(dest.string()) + " > /dev/null 2>&1";
     if (std::system(cmd.c_str()) == 0) return dest.string();
 
     return "";

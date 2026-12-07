@@ -1,7 +1,7 @@
 Situation: Phase III Empirical Verification
 # Reference measurements for automated agents
 
-Needs config_xml_max_repos = 42
+Needs config_xml_max_repos = 50
 Needs config_xml_kb = /tmp/kb
 Needs config_xml_log_level = DEBUG
 

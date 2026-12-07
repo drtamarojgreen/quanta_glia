@@ -5,6 +5,7 @@
 #include "../util/string_utils.h"
 #include "../util/xml_parser.h"
 #include "../util/benchmark_utils.h"
+#include "../util/fs_utils.h"
 #include "../core/state.h"
 #include "../platform/platform.h"
 #include <iostream>
@@ -12,12 +13,37 @@
 #include <vector>
 #include <algorithm>
 #include <iomanip>
+#include <limits>
 #include <chrono>
 #include <fstream>
 #include <regex>
 #include <ctime>
 
 namespace glia::app {
+
+namespace {
+std::string viewLabel(TuiView view, bool abbreviated) {
+    switch (view) {
+        case TuiView::Dashboard: return abbreviated ? "Dash" : "Dashboard";
+        case TuiView::Workspace: return abbreviated ? "WS" : "Workspace";
+        case TuiView::Notifications: return abbreviated ? "Notif" : "Notifications";
+        case TuiView::AuditTrail: return abbreviated ? "Audit" : "Audit Trail";
+        case TuiView::Explorer: return "Explorer";
+        case TuiView::Plugins: return "Plugins";
+        case TuiView::Changelog: return "Changelog";
+        case TuiView::Tenant: return "Tenant";
+        case TuiView::History: return "History";
+        case TuiView::Diff: return "Diff";
+        case TuiView::Profile: return "Profile";
+        case TuiView::Settings: return "Settings";
+        case TuiView::Analytics: return "Analytics";
+        case TuiView::Alerts: return "Alerts";
+        case TuiView::Privacy: return "Privacy";
+        case TuiView::Benchmarks: return "Benchmarks";
+    }
+    return "";
+}
+}
 
 void StatusCommand::renderHeader() {
     using glia::util::Translator;
@@ -58,9 +84,10 @@ void StatusCommand::renderTreeExplorer() {
     using glia::util::XmlParser;
     using glia::util::XmlNode;
     std::cout << "--- Data Tree Explorer ---\n";
-    auto root = XmlParser::parse("data/rules.xml");
+    const std::string rulesPath = glia::util::findRulesXml();
+    auto root = XmlParser::parse(rulesPath);
     if (!root) {
-        std::cout << " (Error loading data/rules.xml)\n";
+        std::cout << " (Error loading " << rulesPath << ")\n";
         return;
     }
 
@@ -132,19 +159,10 @@ void StatusCommand::renderBreadcrumbs(TuiView view, TuiMode mode) {
 
     size_t startIdx = (m_context.viewHistory.size() > 5) ? m_context.viewHistory.size() - 5 : 0;
     for (size_t i = startIdx; i < m_context.viewHistory.size(); ++i) {
-        const auto& pastView = m_context.viewHistory[i];
-        std::cout << " > ";
-        if (pastView == TuiView::Dashboard) std::cout << "Dash";
-        else if (pastView == TuiView::Workspace) std::cout << "WS";
-        else if (pastView == TuiView::Notifications) std::cout << "Notif";
-        else if (pastView == TuiView::AuditTrail) std::cout << "Audit";
+        std::cout << " > " << viewLabel(m_context.viewHistory[i], true);
     }
 
-    std::cout << " > ";
-    if (view == TuiView::Dashboard) std::cout << "Dashboard";
-    else if (view == TuiView::Workspace) std::cout << "Workspace";
-    else if (view == TuiView::Notifications) std::cout << "Notifications";
-    else if (view == TuiView::AuditTrail) std::cout << "Audit Trail";
+    std::cout << " > " << viewLabel(view, false);
 
     if (mode == TuiMode::Palette) std::cout << " > Palette";
     std::cout << "\n\n";
@@ -156,14 +174,16 @@ void StatusCommand::renderHelpPane(TuiView view) {
     Terminal::color("33"); // Yellow
     std::cout << "\n--- Contextual Help ---\n";
     if (view == TuiView::Dashboard) {
-        std::cout << " [1-3] Switch View  [H] Help  [P] Palette  [T] Theme  [Q] Quit\n";
+        std::cout << " [1-9] Switch View  [H] Help  [P] Palette  [T] Theme  [Q] Quit\n";
         std::cout << " Type any command name to execute it directly.\n";
     } else if (view == TuiView::Workspace) {
-        std::cout << " [1-3] Switch View  [P] Palette  [Q] Quit\n";
+        std::cout << " [1-9] Switch View  [P] Palette  [Q] Quit\n";
         std::cout << " Displays real-time status of all repositories in /workspace.\n";
     } else if (view == TuiView::Notifications) {
-        std::cout << " [1-3] Switch View  [Q] Quit\n";
+        std::cout << " [1-9] Switch View  [Q] Quit\n";
         std::cout << " Shows a history of recent system actions and alerts.\n";
+    } else {
+        std::cout << " [1-9] Switch View  [u/r] Undo/Redo  [H] Help  [Q] Quit\n";
     }
     Terminal::reset();
 }
@@ -180,7 +200,7 @@ void StatusCommand::renderStatusBar(TuiMode mode, double health, long long laten
 
     Terminal::color(m_themes->current().bar);
     std::cout << "\n[" << modeStr << "] | " << Translator::t("tui_health_label")
-              << std::fixed << std::setprecision(0) << (health * 100) << "% | Lat: " << latency_ms << "ms | Rnd: " << std::fixed << std::setprecision(2) << render_ms << "ms | CPU: " << std::fixed << std::setprecision(1) << cpu << "s | Mem: " << mem << "KB | Actions: " << m_context.auditTrail.size() << " | Bmk: " << m_context.bookmarks.size() << " | Theme: " << m_themes->currentName();
+              << (health < 0 ? std::string("n/a") : std::to_string(static_cast<int>(health * 100 + 0.5)) + "%") << " | Lat: " << latency_ms << "ms | Rnd: " << std::fixed << std::setprecision(2) << render_ms << "ms | CPU: " << std::fixed << std::setprecision(1) << cpu << "s | Mem: " << mem << "KB | Actions: " << m_context.auditTrail.size() << " | Bmk: " << m_context.bookmarks.size() << " | Theme: " << m_themes->currentName();
     Terminal::reset();
     std::cout << "\n";
 
@@ -224,7 +244,7 @@ void StatusCommand::renderTabBar(TuiView activeView) {
     renderTab(TuiView::Explorer, "5: Explorer");
     renderTab(TuiView::Plugins, "6: Plugins");
     renderTab(TuiView::Changelog, "7: Changelog");
-    renderTab(TuiView::Tenant, "T: Tenant");
+    renderTab(TuiView::Tenant, "t: Tenant");
     renderTab(TuiView::History, "8: History");
     renderTab(TuiView::Diff, "9: Diff");
     renderTab(TuiView::Analytics, "A: Analytics");
@@ -288,7 +308,10 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
     }
     if (!m_keyMapper) m_keyMapper = std::make_unique<KeyMapper>();
     if (!m_undoRedo) m_undoRedo = std::make_unique<UndoRedoManager>();
-    if (!m_macro) m_macro = std::make_unique<MacroRecorder>();
+    if (!m_macro) {
+        m_macro = std::make_unique<MacroRecorder>();
+        m_macro->start();
+    }
     m_context.paneWidth = std::stoi(State::get("tui_pane_width", "80"));
     BenchmarkTimer::stop("tui_init");
 
@@ -297,20 +320,81 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
     TuiView view = TuiView::Dashboard;
     long long lastLatency = 0;
     double health = 1.0;
+    std::string tenant = "default";
+    m_undoRedo->push(std::to_string(static_cast<int>(view)));  // so undo can return to the first view
 
+    auto goTo = [&](TuiView target) {
+        view = target;
+        m_context.viewHistory.push_back(view);
+        m_undoRedo->push(std::to_string(static_cast<int>(view)));
+    };
+
+    // Scanning the repository is too slow to repeat every frame, so this runs at start
+    // and after a command that may have changed something. Negative means no score.
     auto calculateHealth = [&]() {
-        if (!m_registry) return 1.0;
-        auto* scoreCmd = dynamic_cast<ScoreCommand*>(m_registry->getCommand("score"));
-        if (scoreCmd) {
-             return 0.95;
+        auto* scoreCmd = m_registry ? dynamic_cast<ScoreCommand*>(m_registry->getCommand("score")) : nullptr;
+        if (!scoreCmd) return -1.0;
+        try {
+            return scoreCmd->compute().healthIndex;
+        } catch (const std::regex_error& e) {
+            m_notifications->add(std::string("Unable to score the repository: ") + e.what(), "ERROR");
+            return -1.0;
         }
-        return 1.0;
+    };
+    health = calculateHealth();
+
+    auto openPalette = [&]() {
+        mode = TuiMode::Palette;
+        if (m_context.tutorialStep == 1) m_context.tutorialStep = 2;
+        renderHeader();
+        std::string query = Prompter::ask("Palette Search (Regex with /pattern/)");
+        if (!glia::util::isValidPattern(query)) m_notifications->add("Invalid search pattern: " + query, "WARNING");
+        renderHeader();
+        renderPalette(query);
+        renderStatusBar(mode, health, lastLatency, 0.0);
+
+        std::string selection = Prompter::ask("Select number to run or [Enter] to cancel");
+        if (!selection.empty()) {
+            try {
+                int selIdx = std::stoi(selection);
+                auto allCmds = m_registry->listCommands();
+                std::sort(allCmds.begin(), allCmds.end());
+                std::vector<std::string> matches;
+                for (const auto& name : allCmds) {
+                    if (glia::util::fuzzyMatch(query, name)) matches.push_back(name);
+                }
+                if (selIdx > 0 && selIdx <= static_cast<int>(matches.size())) {
+                    std::string cmdName = matches[selIdx - 1];
+                    if (cmdName != "status") {
+                        std::vector<std::string> targetArgs = {cmdName};
+                        bool dryRun = Prompter::confirm("Execute as dry-run?");
+                        if (dryRun) {
+                            m_notifications->add("Dry-run: " + cmdName, "INFO");
+                            std::cout << " [DRY-RUN] Command " << cmdName << " would be executed.\n";
+                        } else {
+                            std::cout << "--- Resource Impact Preview (What-if) ---\n";
+                            double estCpu = (cmdName.find("scan") != std::string::npos) ? 0.5 : 0.1;
+                            int estMem = (cmdName.find("harvest") != std::string::npos) ? 50 : 5;
+                            std::cout << " CPU: +" << estCpu << "s | MEM: +" << estMem << "MB | DISK: +0KB\n";
+                            if (Prompter::confirm("Are you sure you want to execute " + cmdName + "?")) {
+                                auto res = m_registry->getCommand(cmdName)->execute(targetArgs);
+                                m_notifications->add("Executed " + cmdName, res.code == glia::core::ExitCode::Success ? "SUCCESS" : "ERROR");
+                                health = calculateHealth();
+                            }
+                        }
+                        Prompter::ask("Press Enter to return");
+                    }
+                }
+            } catch (...) {
+                m_notifications->add("Palette execution failed", "CRITICAL");
+            }
+        }
+        mode = TuiMode::Normal;
     };
 
     while (running) {
         auto frameStart = std::chrono::steady_clock::now();
-        health = calculateHealth();
-        m_context.healthHistory.push_back(health);
+        if (health >= 0) m_context.healthHistory.push_back(health);
         if (m_context.healthHistory.size() > 20) m_context.healthHistory.erase(m_context.healthHistory.begin());
         renderHeader();
         if (!m_context.denseMode) std::cout << "\n";
@@ -335,6 +419,9 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
             }
             Terminal::printTable(auditHeaders, auditRows);
         }
+        else if (view == TuiView::Tenant) {
+            std::cout << "--- Tenant ---\n Current tenant: " << tenant << "\n";
+        }
         else if (view == TuiView::Explorer) renderTreeExplorer();
         else if (view == TuiView::Plugins) renderPluginManager();
         else if (view == TuiView::Analytics) renderAnalytics();
@@ -352,7 +439,7 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
             if (m_context.auditTrail.size() > 50) {
                 rows.push_back({"AL-01", "SessionLoad", "WARNING", "OPEN"});
             }
-            if (health < 0.9) {
+            if (health >= 0 && health < 0.9) {
                 rows.push_back({"AL-02", "SystemHealth", "CRITICAL", "OPEN"});
             }
             if (rows.empty()) {
@@ -411,7 +498,7 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
         std::vector<std::string> tips = {
             "Power Tip: Use /regex/ in the palette search for complex filtering.",
             "Power Tip: Press [V] then [j/k] to navigate lists with Vim bindings.",
-            "Power Tip: Use [U/R] to quickly jump between visited views."
+            "Power Tip: Use [u/r] to quickly jump between visited views."
         };
         std::cout << "\n " << tips[tipIdx++ % tips.size()] << "\n";
 
@@ -424,10 +511,10 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
             if (m_context.tutorialStep == 0) std::cout << " TASK: Press [2] to visit the Workspace view.\n";
             else if (m_context.tutorialStep == 1) std::cout << " TASK: Press [P] to open the Command Palette.\n";
             else if (m_context.tutorialStep == 2) std::cout << " TASK: Press [T] to switch themes.\n";
-            else if (m_context.tutorialStep == 3) std::cout << " TASK: Press [U] to undo navigation.\n";
+            else if (m_context.tutorialStep == 3) std::cout << " TASK: Press [u] to undo navigation.\n";
             else if (m_context.tutorialStep == 4) std::cout << " TASK: Press [V] to enter Vim mode.\n";
             else if (m_context.tutorialStep == 5) std::cout << " TASK: Press [H] to see the cheat sheet.\n";
-            else if (m_context.tutorialStep == 6) std::cout << " Tutorial Complete! Use [Q] to exit or [1-7] to explore.\n";
+            else if (m_context.tutorialStep == 6) std::cout << " Tutorial Complete! Use [Q] to exit or [1-9] to explore.\n";
         }
 
         std::cout << "\n Action: ";
@@ -438,6 +525,10 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
             std::cout << "... ) ";
         }
         std::string input = Prompter::ask("Glia");
+        if (!std::cin) {  // end of input: nothing can ever arrive, so don't redraw forever
+            State::set("tui_pane_width", std::to_string(m_context.paneWidth));
+            break;
+        }
 
         auto start = std::chrono::steady_clock::now();
 
@@ -464,7 +555,7 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
             m_context.selectionIndex = 0;
             m_notifications->add("Jump to Top", "INFO");
         } else if (input == "G") {
-            m_context.selectionIndex = 999;
+            m_context.selectionIndex = std::numeric_limits<int>::max();
             m_notifications->add("Jump to Bottom", "INFO");
         } else if (input == "x" || input == "X") {
             m_context.selectedRows.push_back("Item_" + std::to_string(m_context.selectionIndex));
@@ -475,9 +566,13 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
             std::cout << "==========================================================\n";
             std::cout << "  GLIA SESSION LOCKED\n";
             std::cout << "==========================================================\n";
-            while (Prompter::ask("Enter PIN to unlock") != m_context.pin) {
-                std::cout << "Invalid PIN. Access Denied.\n";
+            bool unlocked = false;
+            while (!unlocked) {
+                unlocked = Prompter::ask("Enter PIN to unlock") == m_context.pin;
+                if (!std::cin) break;  // ends the session without unlocking it
+                if (!unlocked) std::cout << "Invalid PIN. Access Denied.\n";
             }
+            if (!unlocked) break;
             m_notifications->add("Session unlocked", "SUCCESS");
         } else if (action == "undo") {
             std::string stateStr = m_undoRedo->undo();
@@ -487,47 +582,27 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
             std::string stateStr = m_undoRedo->redo();
             if (!stateStr.empty()) view = static_cast<TuiView>(std::stoi(stateStr));
         } else if (action == "view_dashboard" || input == "1") {
-            view = TuiView::Dashboard;
-            m_context.viewHistory.push_back(view);
-            m_undoRedo->push(std::to_string(static_cast<int>(view)));
+            goTo(TuiView::Dashboard);
         } else if (action == "view_workspace" || input == "2") {
-            view = TuiView::Workspace;
-            m_context.viewHistory.push_back(view);
-            m_undoRedo->push(std::to_string(static_cast<int>(view)));
+            goTo(TuiView::Workspace);
             if (m_context.tutorialStep == 0) m_context.tutorialStep = 1;
         } else if (action == "view_notifications" || input == "3") {
-            view = TuiView::Notifications;
-            m_context.viewHistory.push_back(view);
-            m_undoRedo->push(std::to_string(static_cast<int>(view)));
+            goTo(TuiView::Notifications);
         } else if (input == "4") {
-            view = TuiView::AuditTrail;
-            m_context.viewHistory.push_back(view);
-            m_undoRedo->push(std::to_string(static_cast<int>(view)));
+            goTo(TuiView::AuditTrail);
         } else if (input == "5") {
-            view = TuiView::Explorer;
-            m_context.viewHistory.push_back(view);
-            m_undoRedo->push(std::to_string(static_cast<int>(view)));
+            goTo(TuiView::Explorer);
         } else if (input == "6") {
-            view = TuiView::Plugins;
-            m_context.viewHistory.push_back(view);
-            m_undoRedo->push(std::to_string(static_cast<int>(view)));
+            goTo(TuiView::Plugins);
         } else if (input == "7") {
-            view = TuiView::Changelog;
-            m_context.viewHistory.push_back(view);
-            m_undoRedo->push(std::to_string(static_cast<int>(view)));
+            goTo(TuiView::Changelog);
         } else if (input == "8") {
-            view = TuiView::History;
-            m_context.viewHistory.push_back(view);
-            m_undoRedo->push(std::to_string(static_cast<int>(view)));
+            goTo(TuiView::History);
         } else if (input == "9") {
-            view = TuiView::Diff;
-            m_context.viewHistory.push_back(view);
-            m_undoRedo->push(std::to_string(static_cast<int>(view)));
+            goTo(TuiView::Diff);
         } else if (input == "U" || input == "u") {
-            view = TuiView::Profile;
+            goTo(TuiView::Profile);
             m_notifications->add("Performing SSO Handshake...", "INFO");
-            m_context.viewHistory.push_back(view);
-            m_undoRedo->push(std::to_string(static_cast<int>(view)));
         } else if (input == "y") {
             m_context.clipboardRing.push_back(std::to_string(static_cast<int>(view)));
             m_notifications->add("Yanked view state to clipboard", "INFO");
@@ -540,50 +615,7 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
             m_context.denseMode = !m_context.denseMode;
             m_notifications->add(m_context.denseMode ? "Dense Mode" : "Comfortable Mode", "INFO");
         } else if (action == "open_palette") {
-            mode = TuiMode::Palette;
-            if (m_context.tutorialStep == 1) m_context.tutorialStep = 2;
-            renderHeader();
-            std::string query = Prompter::ask("Palette Search (Regex with /pattern/)");
-            renderHeader();
-            renderPalette(query);
-            renderStatusBar(mode, health, lastLatency, 0.0);
-
-            std::string selection = Prompter::ask("Select number to run or [Enter] to cancel");
-            if (!selection.empty()) {
-                try {
-                    int selIdx = std::stoi(selection);
-                    auto allCmds = m_registry->listCommands();
-                    std::sort(allCmds.begin(), allCmds.end());
-                    std::vector<std::string> matches;
-                    for (const auto& name : allCmds) {
-                        if (glia::util::fuzzyMatch(query, name)) matches.push_back(name);
-                    }
-                    if (selIdx > 0 && selIdx <= static_cast<int>(matches.size())) {
-                        std::string cmdName = matches[selIdx - 1];
-                        if (cmdName != "status") {
-                            std::vector<std::string> targetArgs = {cmdName};
-                            bool dryRun = Prompter::confirm("Execute as dry-run?");
-                            if (dryRun) {
-                                m_notifications->add("Dry-run: " + cmdName, "INFO");
-                                std::cout << " [DRY-RUN] Command " << cmdName << " would be executed.\n";
-                            } else {
-                                std::cout << "--- Resource Impact Preview (What-if) ---\n";
-                                double estCpu = (cmdName.find("scan") != std::string::npos) ? 0.5 : 0.1;
-                                int estMem = (cmdName.find("harvest") != std::string::npos) ? 50 : 5;
-                                std::cout << " CPU: +" << estCpu << "s | MEM: +" << estMem << "MB | DISK: +0KB\n";
-                                if (Prompter::confirm("Are you sure you want to execute " + cmdName + "?")) {
-                                    auto res = m_registry->getCommand(cmdName)->execute(targetArgs);
-                                    m_notifications->add("Executed " + cmdName, res.code == glia::core::ExitCode::Success ? "SUCCESS" : "ERROR");
-                                }
-                            }
-                            Prompter::ask("Press Enter to return");
-                        }
-                    }
-                } catch (...) {
-                    m_notifications->add("Palette execution failed", "CRITICAL");
-                }
-            }
-            mode = TuiMode::Normal;
+            openPalette();
         } else if (input == "N" || input == "n") {
             renderHeader();
             renderNotifications();
@@ -594,37 +626,40 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
             std::cout << "--- Keyboard Cheat Sheet ---\n";
             std::vector<std::string> helpHeaders = {"Key", "Action", "Description"};
             std::vector<std::vector<std::string>> helpRows = {
-                {"1-5", "Switch View", "Navigate between TUI dashboards"},
-                {"P/:", "Palette", "Search and execute commands"},
+                {"1-9", "Switch View", "Navigate between TUI dashboards"},
+                {"S A ! Y U t *", "More Views", "Settings, Analytics, Alerts, Privacy, User, Tenant, Benchmarks"},
+                {"P or :", "Palette", "Search and execute commands"},
                 {"T", "Theme", "Cycle through accessibility themes"},
                 {"B", "Bookmark", "Save current view for later"},
                 {"E", "Export", "Save current view to file"},
-                {"U/R", "Undo/Redo", "Navigate navigation history"},
+                {"u / r", "Undo/Redo", "Navigate navigation history"},
+                {"y / p", "Yank/Paste", "Remember a view and return to it"},
+                {"V", "Vim Mode", "1-5 switch views, q or i to leave"},
+                {"L", "Lock", "Lock the session until the PIN is entered"},
                 {"Q", "Quit", "Exit the TUI application"}
             };
             Terminal::printTable(helpHeaders, helpRows);
             Prompter::ask("Press Enter to return");
         } else if (input == "S" || input == "s") {
-            view = TuiView::Settings;
+            goTo(TuiView::Settings);
         } else if (input == "A" || input == "a") {
-            view = TuiView::Analytics;
+            goTo(TuiView::Analytics);
         } else if (input == "!" ) {
-            view = TuiView::Alerts;
+            goTo(TuiView::Alerts);
         } else if (input == "Y" || input == "y") {
-            view = TuiView::Privacy;
-            m_context.viewHistory.push_back(view);
-            m_undoRedo->push(std::to_string(static_cast<int>(view)));
+            goTo(TuiView::Privacy);
         } else if (input == "*" ) {
-            view = TuiView::Benchmarks;
+            goTo(TuiView::Benchmarks);
         } else if (input == "M" || input == "m") {
             m_notifications->add("Replaying last macro", "INFO");
-            for (const auto& mc : m_macro->getMacro()) {
-                std::cout << " REPLAY: " << mc << "\n";
+            const auto& keys = m_macro->getMacro();
+            for (size_t i = 0; i + 1 < keys.size(); ++i) {  // the last entry is this key press
+                std::cout << " REPLAY: " << keys[i] << "\n";
             }
         } else if (action == "view_tenant" ) {
-            std::string tenant = Prompter::ask("Switch to Tenant/Org");
+            tenant = Prompter::ask("Switch to Tenant/Org");
             m_notifications->add("Context switched to " + tenant, "INFO");
-            view = TuiView::Tenant;
+            goTo(TuiView::Tenant);
         } else if (action == "switch_theme") {
             if (m_context.tutorialStep == 2) m_context.tutorialStep = 3;
             std::string current = m_themes->currentName();
@@ -696,16 +731,17 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
                  }
                  renderStatusBar(mode, health, lastLatency, render_ms);
                  std::string vcmd = Prompter::ask("(Vim)");
+                 if (!std::cin) { mode = TuiMode::Normal; break; }
                  if (vcmd == "j") { /* scroll down */ }
                  else if (vcmd == "k") { /* scroll up */ }
                  else if (vcmd == "i") mode = TuiMode::Normal;
                  else if (vcmd == "q" || vcmd == "\x1B" || vcmd == "ESC") mode = TuiMode::Normal;
-                 else if (vcmd == ":") { mode = TuiMode::Palette; break; }
-                 else if (vcmd == "1") view = TuiView::Dashboard;
-                 else if (vcmd == "2") view = TuiView::Workspace;
-                 else if (vcmd == "3") view = TuiView::Notifications;
-                 else if (vcmd == "4") view = TuiView::AuditTrail;
-                 else if (vcmd == "5") view = TuiView::Explorer;
+                 else if (vcmd == ":") { openPalette(); mode = TuiMode::Vim; }
+                 else if (vcmd == "1") goTo(TuiView::Dashboard);
+                 else if (vcmd == "2") goTo(TuiView::Workspace);
+                 else if (vcmd == "3") goTo(TuiView::Notifications);
+                 else if (vcmd == "4") goTo(TuiView::AuditTrail);
+                 else if (vcmd == "5") goTo(TuiView::Explorer);
              }
         } else if (!input.empty() && m_registry) {
             auto* targetCmd = m_registry->getCommand(input);
@@ -723,9 +759,12 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
                     if (Prompter::confirm("Are you sure you want to execute " + input + "?")) {
                         auto res = targetCmd->execute(targetArgs);
                         m_notifications->add("Direct Execution: " + input, res.code == glia::core::ExitCode::Success ? "SUCCESS" : "ERROR");
+                        health = calculateHealth();
                     }
                 }
                 Prompter::ask("Press Enter to return");
+            } else if (!targetCmd) {
+                m_notifications->add("Unknown command: " + input, "WARNING");
             }
         }
 

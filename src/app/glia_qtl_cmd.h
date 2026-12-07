@@ -22,8 +22,6 @@ struct QtlTask {
 
 class QtlCommand : public Command {
 public:
-    std::string name() const override { return "qtl"; }
-    std::string description() const override { return "Analyze repository for QTL violations and generate task list"; }
     glia::core::CommandResult execute(const std::vector<std::string>& args) override;
 
 private:
