@@ -1,0 +1,571 @@
+#!/bin/sh
+# ==============================================================================
+# QuantaGlia Standalone Installer (Linux / macOS / WSL / Git Bash)
+#
+# Installs the `glia` binary and its rules.xml from any directory, either from
+# an existing local checkout or by automatically cloning QuantaGlia.
+#
+# Quick install from anywhere:
+#   curl -fsSL https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.sh | sh
+#
+# Or with options:
+#   curl -fsSL https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.sh | sh -s -- --bin-dir "$HOME/.local/bin"
+#
+# Local install from any working directory:
+#   sh /path/to/quanta_glia/install.sh
+# ==============================================================================
+
+set -eu
+
+DEFAULT_REPO_URL="https://github.com/drtamarojgreen/quanta_glia.git"
+PATH_MARKER="# Added by QuantaGlia installer"
+
+# --- Color / output helpers ---
+init_colors() {
+    if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+        C_RED=$(printf '\033[0;31m')
+        C_GREEN=$(printf '\033[0;32m')
+        C_YELLOW=$(printf '\033[0;33m')
+        C_BLUE=$(printf '\033[0;34m')
+        C_NC=$(printf '\033[0m')
+    else
+        C_RED=""
+        C_GREEN=""
+        C_YELLOW=""
+        C_BLUE=""
+        C_NC=""
+    fi
+}
+
+info() {
+    printf '%s%s%s\n' "$C_BLUE" "$1" "$C_NC"
+}
+
+step() {
+    printf '\n%s%s%s\n' "$C_YELLOW" "$1" "$C_NC"
+}
+
+ok() {
+    printf '%s[ok]%s %s\n' "$C_GREEN" "$C_NC" "$1"
+}
+
+warn() {
+    printf '%s[warn]%s %s\n' "$C_YELLOW" "$1" "$C_NC" >&2
+}
+
+die() {
+    printf '%s[error]%s %s\n' "$C_RED" "$C_NC" "$1" >&2
+    exit 1
+}
+
+usage() {
+    cat <<EOF
+QuantaGlia (glia) Installer
+
+Usage:
+  sh install.sh [OPTIONS]
+  curl -fsSL https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.sh | sh -s -- [OPTIONS]
+
+Options:
+  --bin-dir DIR     Directory to install the glia binary (default: \$HOME/.local/bin)
+  --prefix DIR      Install prefix; sets bin dir to DIR/bin
+  --glia-home DIR   Directory for glia data/rules.xml (default: \$GLIA_HOME or \$HOME/.glia)
+  --source DIR      Build from a specific local quanta_glia checkout
+  --repo URL        Git repository URL to clone (default: ${DEFAULT_REPO_URL})
+  --ref REF         Git branch, tag, or commit SHA to install
+  --with-tests      Build and run sorrel_test verification suite before installing
+  --no-path         Do not modify shell profile files to add bin dir to PATH
+  --uninstall       Remove the installed glia binary from the bin dir
+  -h, --help        Show this help message
+
+Environment variables:
+  GLIA_BIN_DIR, GLIA_HOME, GLIA_SOURCE_DIR, GLIA_REPO_URL, GLIA_REF,
+  GLIA_WITH_TESTS=1, GLIA_NO_PATH=1
+EOF
+}
+
+expand_tilde() {
+    case "$1" in
+        "~") printf '%s\n' "$HOME" ;;
+        "~/"*) printf '%s\n' "$HOME/${1#~/}" ;;
+        *) printf '%s\n' "$1" ;;
+    esac
+}
+
+is_quanta_glia_repo() {
+    [ -n "$1" ] &&
+        [ -f "$1/CMakeLists.txt" ] &&
+        [ -f "$1/src/app/glia_main.cpp" ] &&
+        [ -f "$1/data/rules.xml" ]
+}
+
+detect_cores() {
+    if command -v nproc >/dev/null 2>&1; then
+        nproc 2>/dev/null || printf '1\n'
+    elif command -v sysctl >/dev/null 2>&1; then
+        sysctl -n hw.ncpu 2>/dev/null || printf '1\n'
+    elif command -v getconf >/dev/null 2>&1; then
+        getconf _NPROCESSORS_ONLN 2>/dev/null || printf '1\n'
+    else
+        printf '1\n'
+    fi
+}
+
+is_windows_shell() {
+    case "$(uname -s 2>/dev/null || printf '')" in
+        MINGW*|MSYS*|CYGWIN*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+clone_source() {
+    clone_url="$1"
+    clone_ref="$2"
+    clone_dest="$3"
+
+    command -v git >/dev/null 2>&1 || die "git is required to download QuantaGlia. Install git or pass --source <local-checkout>."
+
+    if [ -n "$clone_ref" ]; then
+        info "Cloning ${clone_url} (ref: ${clone_ref})..."
+        if git clone --depth 1 --branch "$clone_ref" "$clone_url" "$clone_dest" >/dev/null 2>&1; then
+            return 0
+        fi
+        rm -rf "$clone_dest"
+        mkdir -p "$clone_dest"
+        git -C "$clone_dest" init -q
+        git -C "$clone_dest" remote add origin "$clone_url"
+        if git -C "$clone_dest" fetch --depth 1 origin "$clone_ref" >/dev/null 2>&1; then
+            git -C "$clone_dest" checkout -q --detach FETCH_HEAD
+            return 0
+        fi
+        git -C "$clone_dest" fetch origin >/dev/null 2>&1 || die "Failed to fetch ref '${clone_ref}' from ${clone_url}."
+        git -C "$clone_dest" checkout -q --detach "$clone_ref" || die "Failed to check out ref '${clone_ref}'."
+    else
+        info "Cloning ${clone_url}..."
+        git clone --depth 1 "$clone_url" "$clone_dest" || die "Failed to clone ${clone_url}."
+    fi
+}
+
+install_rules_file() {
+    rules_src="$1"
+    rules_home="$2"
+    rules_dest="${rules_home}/rules.xml"
+
+    mkdir -p "$rules_home"
+    if [ -f "$rules_dest" ]; then
+        if cmp -s "$rules_src" "$rules_dest"; then
+            ok "Rules already up to date at ${rules_dest}"
+            return 0
+        fi
+        cp "$rules_dest" "${rules_dest}.bak"
+        cp "$rules_src" "$rules_dest"
+        ok "Updated ${rules_dest} (previous copy backed up to ${rules_dest}.bak)"
+    else
+        cp "$rules_src" "$rules_dest"
+        ok "Installed rules to ${rules_dest}"
+    fi
+}
+
+path_contains_dir() {
+    target_dir="$1"
+    real_target=$(cd "$target_dir" 2>/dev/null && pwd || printf '%s' "$target_dir")
+
+    old_ifs="$IFS"
+    IFS=":"
+    for entry in $PATH; do
+        [ -n "$entry" ] || continue
+        if [ "$entry" = "$target_dir" ] || [ "$entry" = "$real_target" ]; then
+            IFS="$old_ifs"
+            return 0
+        fi
+        if [ -d "$entry" ]; then
+            real_entry=$(cd "$entry" 2>/dev/null && pwd || printf '%s' "$entry")
+            if [ "$real_entry" = "$real_target" ]; then
+                IFS="$old_ifs"
+                return 0
+            fi
+        fi
+    done
+    IFS="$old_ifs"
+    return 1
+}
+
+append_path_line() {
+    rc_file="$1"
+    path_line="$2"
+    check_dir="$3"
+
+    rc_parent=$(dirname "$rc_file")
+    [ -d "$rc_parent" ] || mkdir -p "$rc_parent"
+
+    if [ -f "$rc_file" ] && grep -Fq "$check_dir" "$rc_file" 2>/dev/null; then
+        ok "PATH entry for ${check_dir} already present in ${rc_file}"
+        return 0
+    fi
+
+    {
+        printf '\n%s\n' "$PATH_MARKER"
+        printf '%s\n' "$path_line"
+    } >> "$rc_file"
+    ok "Added ${check_dir} to ${rc_file}"
+}
+
+configure_shell_path() {
+    target_bin="$1"
+
+    if path_contains_dir "$target_bin"; then
+        ok "${target_bin} is already in your PATH"
+        return 0
+    fi
+
+    shell_name=$(basename "${SHELL:-sh}")
+    case "$shell_name" in
+        zsh)
+            rc_target="${ZDOTDIR:-$HOME}/.zshrc"
+            append_path_line "$rc_target" "export PATH=\"${target_bin}:\$PATH\"" "$target_bin"
+            ;;
+        bash)
+            if [ "$(uname -s 2>/dev/null || printf '')" = "Darwin" ]; then
+                rc_target="$HOME/.bash_profile"
+            else
+                rc_target="$HOME/.bashrc"
+            fi
+            append_path_line "$rc_target" "export PATH=\"${target_bin}:\$PATH\"" "$target_bin"
+            ;;
+        fish)
+            rc_target="${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"
+            append_path_line "$rc_target" "fish_add_path \"${target_bin}\"" "$target_bin"
+            ;;
+        *)
+            rc_target="$HOME/.profile"
+            append_path_line "$rc_target" "export PATH=\"${target_bin}:\$PATH\"" "$target_bin"
+            ;;
+    esac
+
+    printf '\nTo use glia in this current shell right now, run:\n'
+    if [ "$shell_name" = "fish" ]; then
+        printf '  set -gx PATH "%s" $PATH\n' "$target_bin"
+    else
+        printf '  export PATH="%s:$PATH"\n' "$target_bin"
+    fi
+}
+
+main() {
+    init_colors
+
+    BIN_DIR="${GLIA_BIN_DIR:-$HOME/.local/bin}"
+    GLIA_HOME_DIR="${GLIA_HOME:-$HOME/.glia}"
+    SOURCE_DIR="${GLIA_SOURCE_DIR:-}"
+    REPO_URL="${GLIA_REPO_URL:-$DEFAULT_REPO_URL}"
+    REPO_REF="${GLIA_REF:-}"
+    WITH_TESTS="${GLIA_WITH_TESTS:-0}"
+    NO_PATH="${GLIA_NO_PATH:-0}"
+    UNINSTALL=0
+    FORCE_CLONE=0
+
+    if [ -n "${GLIA_REPO_URL:-}" ]; then
+        FORCE_CLONE=1
+    fi
+    if [ -n "${GLIA_REF:-}" ]; then
+        FORCE_CLONE=1
+    fi
+
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --bin-dir)
+                [ $# -ge 2 ] || die "--bin-dir requires a directory argument"
+                BIN_DIR="$2"
+                shift 2
+                ;;
+            --bin-dir=*)
+                BIN_DIR="${1#--bin-dir=}"
+                shift
+                ;;
+            --prefix)
+                [ $# -ge 2 ] || die "--prefix requires a directory argument"
+                BIN_DIR="${2%/}/bin"
+                shift 2
+                ;;
+            --prefix=*)
+                BIN_DIR="${1#--prefix=}"
+                BIN_DIR="${BIN_DIR%/}/bin"
+                shift
+                ;;
+            --glia-home)
+                [ $# -ge 2 ] || die "--glia-home requires a directory argument"
+                GLIA_HOME_DIR="$2"
+                shift 2
+                ;;
+            --glia-home=*)
+                GLIA_HOME_DIR="${1#--glia-home=}"
+                shift
+                ;;
+            --source)
+                [ $# -ge 2 ] || die "--source requires a directory argument"
+                SOURCE_DIR="$2"
+                FORCE_CLONE=0
+                shift 2
+                ;;
+            --source=*)
+                SOURCE_DIR="${1#--source=}"
+                FORCE_CLONE=0
+                shift
+                ;;
+            --repo)
+                [ $# -ge 2 ] || die "--repo requires a URL or path argument"
+                REPO_URL="$2"
+                FORCE_CLONE=1
+                shift 2
+                ;;
+            --repo=*)
+                REPO_URL="${1#--repo=}"
+                FORCE_CLONE=1
+                shift
+                ;;
+            --ref)
+                [ $# -ge 2 ] || die "--ref requires a branch, tag, or commit argument"
+                REPO_REF="$2"
+                FORCE_CLONE=1
+                shift 2
+                ;;
+            --ref=*)
+                REPO_REF="${1#--ref=}"
+                FORCE_CLONE=1
+                shift
+                ;;
+            --with-tests)
+                WITH_TESTS=1
+                shift
+                ;;
+            --no-path)
+                NO_PATH=1
+                shift
+                ;;
+            --uninstall)
+                UNINSTALL=1
+                shift
+                ;;
+            -h|--help)
+                usage
+                exit 0
+                ;;
+            *)
+                die "Unknown option: $1 (run with --help for usage)"
+                ;;
+        esac
+    done
+
+    BIN_DIR=$(expand_tilde "$BIN_DIR")
+    GLIA_HOME_DIR=$(expand_tilde "$GLIA_HOME_DIR")
+    if [ -n "$SOURCE_DIR" ]; then
+        SOURCE_DIR=$(expand_tilde "$SOURCE_DIR")
+    fi
+
+    BIN_NAME="glia"
+    if is_windows_shell; then
+        BIN_NAME="glia.exe"
+    fi
+
+    if [ "$UNINSTALL" -eq 1 ]; then
+        target_bin="${BIN_DIR}/${BIN_NAME}"
+        if [ -f "$target_bin" ]; then
+            rm -f "$target_bin"
+            ok "Removed ${target_bin}"
+        else
+            warn "No installed binary found at ${target_bin}"
+        fi
+        printf 'Note: user data in %s was left untouched.\n' "$GLIA_HOME_DIR"
+        exit 0
+    fi
+
+    info "===================================================="
+    info "              QuantaGlia (glia) Installer           "
+    info "===================================================="
+
+    WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/quanta_glia-install.XXXXXX")
+    cleanup() {
+        rm -rf "$WORK_DIR"
+    }
+    trap cleanup EXIT INT TERM
+
+    # --- Step 1: Locate or fetch source ---
+    step "[1/5] Locating QuantaGlia source..."
+    RESOLVED_SRC=""
+    if [ -n "$SOURCE_DIR" ]; then
+        is_quanta_glia_repo "$SOURCE_DIR" || die "Directory '${SOURCE_DIR}' does not look like a QuantaGlia checkout."
+        RESOLVED_SRC=$(cd "$SOURCE_DIR" && pwd)
+        ok "Using local source: ${RESOLVED_SRC}"
+    elif [ "$FORCE_CLONE" -eq 0 ]; then
+        if [ -f "$0" ]; then
+            script_dir=$(cd "$(dirname "$0")" 2>/dev/null && pwd || printf '')
+            if is_quanta_glia_repo "$script_dir"; then
+                RESOLVED_SRC="$script_dir"
+            elif [ -n "$script_dir" ]; then
+                parent_dir=$(cd "$script_dir/.." 2>/dev/null && pwd || printf '')
+                if is_quanta_glia_repo "$parent_dir"; then
+                    RESOLVED_SRC="$parent_dir"
+                fi
+            fi
+        fi
+        if [ -z "$RESOLVED_SRC" ] && is_quanta_glia_repo "$PWD"; then
+            RESOLVED_SRC="$PWD"
+        fi
+        if [ -n "$RESOLVED_SRC" ]; then
+            ok "Detected local checkout: ${RESOLVED_SRC}"
+        fi
+    fi
+
+    if [ -z "$RESOLVED_SRC" ]; then
+        RESOLVED_SRC="${WORK_DIR}/src"
+        clone_source "$REPO_URL" "$REPO_REF" "$RESOLVED_SRC"
+        is_quanta_glia_repo "$RESOLVED_SRC" || die "Cloned repository does not appear to contain QuantaGlia source files."
+        ok "Downloaded source to temporary workspace"
+    fi
+
+    # --- Step 2: Check toolchain & build ---
+    step "[2/5] Checking toolchain and building glia..."
+    CXX_BIN=""
+    if command -v g++ >/dev/null 2>&1; then
+        CXX_BIN="g++"
+    elif command -v clang++ >/dev/null 2>&1; then
+        CXX_BIN="clang++"
+    elif command -v c++ >/dev/null 2>&1; then
+        CXX_BIN="c++"
+    fi
+    [ -n "$CXX_BIN" ] || die "No C++17 compiler found (g++, clang++, or c++). Install a C++ compiler and try again."
+    ok "Compiler: ${CXX_BIN}"
+
+    JOBS=$(detect_cores)
+    export GLIA_HOME="$GLIA_HOME_DIR"
+    BUILT_BIN=""
+    TEST_BIN=""
+
+    if command -v cmake >/dev/null 2>&1; then
+        CMAKE_VER=$(cmake --version | head -n 1)
+        ok "Build system: ${CMAKE_VER}"
+
+        BUILD_DIR="${WORK_DIR}/build"
+        mkdir -p "$BUILD_DIR"
+
+        cmake -S "$RESOLVED_SRC" -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release
+        if is_windows_shell && grep -Eq 'CMAKE_CXX_COMPILER:FILEPATH=.*(g\+\+|c\+\+)(\.exe)?$' "${BUILD_DIR}/CMakeCache.txt" 2>/dev/null; then
+            if ! grep -Eq 'CMAKE_GENERATOR:INTERNAL=Visual Studio' "${BUILD_DIR}/CMakeCache.txt" 2>/dev/null; then
+                cmake -S "$RESOLVED_SRC" -B "$BUILD_DIR" \
+                    "-DCMAKE_EXE_LINKER_FLAGS=-static -static-libgcc -static-libstdc++"
+            fi
+        fi
+
+        cmake --build "$BUILD_DIR" --target glia --config Release -j "$JOBS" ||
+            cmake --build "$BUILD_DIR" --target glia --config Release
+
+        for candidate in \
+            "${BUILD_DIR}/${BIN_NAME}" \
+            "${BUILD_DIR}/Release/${BIN_NAME}" \
+            "${BUILD_DIR}/glia" \
+            "${BUILD_DIR}/Release/glia" \
+            "${BUILD_DIR}/glia.exe" \
+            "${BUILD_DIR}/Release/glia.exe"; do
+            if [ -f "$candidate" ]; then
+                BUILT_BIN="$candidate"
+                break
+            fi
+        done
+
+        if [ "$WITH_TESTS" -eq 1 ]; then
+            cmake --build "$BUILD_DIR" --target sorrel_test --config Release -j "$JOBS" ||
+                cmake --build "$BUILD_DIR" --target sorrel_test --config Release
+            for candidate in \
+                "${BUILD_DIR}/sorrel_test" \
+                "${BUILD_DIR}/Release/sorrel_test" \
+                "${BUILD_DIR}/sorrel_test.exe" \
+                "${BUILD_DIR}/Release/sorrel_test.exe"; do
+                if [ -f "$candidate" ]; then
+                    TEST_BIN="$candidate"
+                    break
+                fi
+            done
+        fi
+    elif command -v make >/dev/null 2>&1; then
+        ok "Build system: make (CMake not found; using Makefile fallback)"
+        MAKE_SRC="${WORK_DIR}/make-src"
+        mkdir -p "$MAKE_SRC"
+        cp -R "${RESOLVED_SRC}/Makefile" "${RESOLVED_SRC}/src" "${RESOLVED_SRC}/include" \
+            "${RESOLVED_SRC}/data" "${RESOLVED_SRC}/scripts" "${RESOLVED_SRC}/test" \
+            "${RESOLVED_SRC}/tests" "$MAKE_SRC/"
+        make -C "$MAKE_SRC" CXX="$CXX_BIN" -j "$JOBS" glia
+        if [ -f "${MAKE_SRC}/${BIN_NAME}" ]; then
+            BUILT_BIN="${MAKE_SRC}/${BIN_NAME}"
+        elif [ -f "${MAKE_SRC}/glia" ]; then
+            BUILT_BIN="${MAKE_SRC}/glia"
+        fi
+        if [ "$WITH_TESTS" -eq 1 ]; then
+            make -C "$MAKE_SRC" CXX="$CXX_BIN" -j "$JOBS" sorrel_test
+            if [ -f "${MAKE_SRC}/sorrel_test" ]; then
+                TEST_BIN="${MAKE_SRC}/sorrel_test"
+            elif [ -f "${MAKE_SRC}/sorrel_test.exe" ]; then
+                TEST_BIN="${MAKE_SRC}/sorrel_test.exe"
+            fi
+        fi
+    else
+        die "Neither cmake nor make was found. Please install CMake (3.16+) or GNU Make and try again."
+    fi
+
+    [ -n "$BUILT_BIN" ] && [ -f "$BUILT_BIN" ] || die "Build completed without producing the glia executable."
+    ok "Built ${BUILT_BIN}"
+
+    # --- Step 3: Optional verification tests ---
+    if [ "$WITH_TESTS" -eq 1 ]; then
+        step "[3/5] Running verification tests..."
+        if [ -n "$TEST_BIN" ] && [ -f "$TEST_BIN" ]; then
+            if (cd "$RESOLVED_SRC" && "$TEST_BIN" < /dev/null); then
+                ok "Verification tests passed"
+            else
+                warn "Some verification tests reported failures; continuing installation."
+            fi
+        else
+            warn "sorrel_test binary not found; skipping verification suite."
+        fi
+    else
+        step "[3/5] Skipping optional SDD test suite (pass --with-tests to run it)..."
+    fi
+
+    # --- Step 4: Install binary and rules ---
+    step "[4/5] Installing glia binary and rules..."
+    mkdir -p "$BIN_DIR"
+    BIN_DIR=$(cd "$BIN_DIR" && pwd)
+    DEST_BIN="${BIN_DIR}/${BIN_NAME}"
+    TMP_INSTALL="${BIN_DIR}/.${BIN_NAME}.tmp.$$"
+
+    cp "$BUILT_BIN" "$TMP_INSTALL"
+    chmod 755 "$TMP_INSTALL"
+    mv -f "$TMP_INSTALL" "$DEST_BIN"
+    ok "Installed binary to ${DEST_BIN}"
+
+    install_rules_file "${RESOLVED_SRC}/data/rules.xml" "$GLIA_HOME_DIR"
+
+    # --- Step 5: Configure PATH and verify execution from outside repo ---
+    step "[5/5] Configuring PATH and verifying installation..."
+    if [ "$NO_PATH" -eq 0 ]; then
+        configure_shell_path "$BIN_DIR"
+    else
+        ok "Skipped PATH modification (--no-path)"
+    fi
+
+    SMOKE_DIR="${WORK_DIR}/verify"
+    mkdir -p "$SMOKE_DIR"
+    ABOUT_OUT=$(cd "$SMOKE_DIR" && GLIA_HOME="$GLIA_HOME_DIR" "$DEST_BIN" about) ||
+        die "Installed binary failed smoke test ('glia about')."
+    (cd "$SMOKE_DIR" && GLIA_HOME="$GLIA_HOME_DIR" "$DEST_BIN" help >/dev/null) ||
+        die "Installed binary failed smoke test ('glia help')."
+
+    ok "Verified executable: $(printf '%s' "$ABOUT_OUT" | head -n 1)"
+
+    printf '\n%s====================================================%s\n' "$C_GREEN" "$C_NC"
+    printf '%s   QuantaGlia is installed and ready to run!        %s\n' "$C_GREEN" "$C_NC"
+    printf '%s====================================================%s\n' "$C_GREEN" "$C_NC"
+    printf 'Binary: %s\n' "$DEST_BIN"
+    printf 'Rules:  %s/rules.xml\n' "$GLIA_HOME_DIR"
+    printf 'Try:    glia help\n\n'
+}
+
+main "$@"

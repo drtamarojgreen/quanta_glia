@@ -307,9 +307,11 @@ Build these with `make`.
 
 | Command | What it does |
 |---------|--------------|
+| `curl -fsSL https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.sh \| sh` | Install `glia` and `rules.xml` from any directory on Linux/macOS/WSL (clones automatically if run outside a checkout) |
+| `irm https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.ps1 \| iex` | Same for Windows PowerShell |
+| `sh install.sh` (or `sh scripts/install.sh`) | Build `glia`, install `rules.xml`, install to `~/.local/bin` and configure `PATH` (supports `--bin-dir`, `--prefix`, `--source`, `--repo`, `--ref`, `--with-tests`, `--no-path`, `--uninstall`) |
+| `powershell -ExecutionPolicy Bypass -File install.ps1` | Same for Windows. `scripts\install.bat` and `scripts/install.ps1` launch it |
 | `bash scripts/bootstrap.sh --repo URL [--commit SHA] [--template NAME] [--repo URL ...]` | Run `glia workflow --repo` for each repository. See below |
-| `bash scripts/install.sh` | Build `glia`, run the verification tests and install to `~/.local/bin` (Linux and macOS) |
-| `powershell -ExecutionPolicy Bypass -File scripts/install.ps1` | Same for Windows. `scripts\install.bat` launches it |
 
 For `bootstrap.sh`, `--commit` and `--template` apply to the `--repo` before them:
 

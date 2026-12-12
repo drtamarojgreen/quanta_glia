@@ -6,21 +6,32 @@
 
 ## 🚀 Quickstart
 
-Get up and running with QuantaGlia in a few simple steps.
+Get up and running with QuantaGlia from any directory.
 
-1.  **Clone the repository:**
+1.  **Install the `glia` binary (no manual clone required):**
+    - **Linux / macOS / WSL / Git Bash:**
+      ```bash
+      curl -fsSL https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.sh | sh
+      ```
+    - **Windows (PowerShell):**
+      ```powershell
+      irm https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.ps1 | iex
+      ```
+    Verify the installation with `glia help` (see [Build and Installation](#️-build-and-installation-quantaglia-c-toolkit) for all options and local installation instructions).
+
+2.  **Clone the repository (optional, for workspace scripts & development):**
     ```bash
     git clone https://github.com/drtamarojgreen/quanta_glia.git
     cd quanta_glia
     ```
 
-2.  **Run the bootstrap script:**
+3.  **Run the bootstrap script:**
     Name each repository to set up. Each is cloned into `workspace/` and gets a task list (see [Repository task lists](#repository-task-lists)). The [command reference](docs/instructions.md) lists every command.
     ```bash
     bash scripts/bootstrap.sh --repo https://github.com/org/project.git
     ```
 
-3.  **Perform a dry run of the pruner:**
+4.  **Perform a dry run of the pruner:**
     This command will simulate the pruning process without making any actual changes.
     ```bash
     python3 scripts/pruner.py --dry-run
@@ -37,7 +48,8 @@ We provide automated installation tools and explicit manual guidelines for **Lin
 ### 📋 Prerequisites
 
 Ensure you have the following installed on your system:
-- **CMake** (v3.16 or newer)
+- **Git** (required when installing from outside an existing checkout)
+- **CMake** (v3.16 or newer; on Linux/macOS, GNU `make` is also supported as a fallback)
 - **C++ Compiler** with C++17 support:
   - **Linux:** GCC (g++ 9+) or Clang (clang++ 9+)
   - **macOS:** Xcode Command Line Tools / Clang
@@ -45,15 +57,100 @@ Ensure you have the following installed on your system:
 
 ---
 
-### 💻 1. Linux & macOS Installation
+### ⚡ Running the Installer Script (From Any Location)
 
-You can build and install QuantaGlia using our automated bash script or manually.
+The root installer scripts (`install.sh` and `install.ps1`) handle the entire setup automatically:
+1. Locate an existing local checkout (or clone QuantaGlia into a temporary directory if run outside a checkout).
+2. Compile the release `glia` binary (statically linked under MinGW on Windows so it runs in any terminal).
+3. Install `glia` to `$HOME/.local/bin` (Linux/macOS) or `%USERPROFILE%\.glia\bin` (Windows) and install `data/rules.xml` to `~/.glia/rules.xml`.
+4. Add the install directory to your `PATH` and run a smoke check (`glia about` and `glia help`).
 
-#### Option A: Automated Installation (Recommended)
-Run the unified C++ installer. This script compiles the executable, runs verification tests, and installs it to `$HOME/.local/bin`.
+#### Remote One-Line Install (No Clone Required)
+
+- **Linux / macOS / WSL / Git Bash (`curl`):**
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.sh | sh
+  ```
+  *(Or with `wget`: `wget -qO- https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.sh | sh`)*
+
+- **Windows (PowerShell):**
+  ```powershell
+  irm https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.ps1 | iex
+  ```
+
+#### Running the Script Locally (From Any Working Directory)
+
+- **Linux / macOS / WSL / Git Bash:**
+  ```bash
+  # From inside the repository:
+  sh install.sh
+
+  # From any other directory:
+  sh /path/to/quanta_glia/install.sh
+  ```
+- **Windows:**
+  ```powershell
+  # From inside the repository:
+  powershell -ExecutionPolicy Bypass -File install.ps1
+
+  # From any other directory:
+  powershell -ExecutionPolicy Bypass -File C:\path\to\quanta_glia\install.ps1
+  ```
+  *(Or double-click / run `scripts\install.bat`.)*
+
+#### Passing Options & Examples
+
+With `curl | sh`, pass flags after `sh -s --`. With `irm | iex`, set environment variables before running (or download/invoke `install.ps1` directly with PowerShell flags):
 
 ```bash
-bash scripts/install.sh
+# Install to a custom bin directory and run the SDD verification suite
+curl -fsSL https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.sh | sh -s -- --bin-dir "$HOME/bin" --with-tests
+
+# Install a specific branch, tag, or commit SHA
+sh install.sh --ref main
+
+# Uninstall the installed glia binary
+sh install.sh --uninstall
+```
+
+```powershell
+# Piped install with custom settings via environment variables
+$env:GLIA_BIN_DIR = "$HOME\bin"; $env:GLIA_REF = "main"
+irm https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.ps1 | iex
+
+# Local install with CLI parameters
+powershell -ExecutionPolicy Bypass -File install.ps1 -BinDir "$HOME\bin" -WithTests
+
+# Uninstall the installed glia.exe binary
+powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
+```
+
+| `install.sh` Flag | `install.ps1` Parameter | Environment Variable | Description |
+|-------------------|-------------------------|----------------------|-------------|
+| `--bin-dir DIR` | `-BinDir DIR` | `GLIA_BIN_DIR` | Directory to install the `glia` binary (default: `~/.local/bin` on Unix, `~/.glia/bin` on Windows) |
+| `--prefix DIR` | `-Prefix DIR` | — | Install prefix; installs the binary into `DIR/bin` |
+| `--glia-home DIR` | `-GliaHome DIR` | `GLIA_HOME` | Directory for `rules.xml` and workflow data (default: `~/.glia`) |
+| `--source DIR` | `-SourceDir DIR` | `GLIA_SOURCE_DIR` | Build from a specific local QuantaGlia checkout |
+| `--repo URL` | `-RepoUrl URL` | `GLIA_REPO_URL` | Git repository URL to clone (default: `https://github.com/drtamarojgreen/quanta_glia.git`) |
+| `--ref REF` | `-Ref REF` | `GLIA_REF` | Git branch, tag, or commit SHA to install |
+| `--with-tests` | `-WithTests` | `GLIA_WITH_TESTS=1` | Build and run `sorrel_test` before installing |
+| `--no-path` | `-NoPath` | `GLIA_NO_PATH=1` | Skip modifying shell profile files / User `PATH` |
+| `--uninstall` | `-Uninstall` | — | Remove the installed `glia` binary (leaves `~/.glia` data untouched) |
+| `-h`, `--help` | `-Help` | — | Print installer usage information |
+
+---
+
+### 💻 1. Linux & macOS Installation
+
+You can build and install QuantaGlia using our automated installer or manually.
+
+#### Option A: Automated Installation (Recommended)
+Run the standalone installer from the repository (or from any working directory by passing its path). It builds the `glia` release executable, installs `rules.xml` to `~/.glia`, places `glia` in `$HOME/.local/bin`, and updates your shell `PATH`.
+
+```bash
+sh install.sh
+# or via the wrapper:
+sh scripts/install.sh
 ```
 
 #### Option B: Manual Compilation & Path Setup
@@ -90,14 +187,18 @@ If you prefer to perform the compilation steps manually:
 You can build and install QuantaGlia under Windows via PowerShell or Developer Command Prompt.
 
 #### Option A: Automated PowerShell Installation (Recommended)
-Run the automated installation script. This script automatically detects Visual Studio or MinGW, compiles the release binaries, copies the executable to `~/.glia/bin`, and permanently registers that folder in your User `PATH` environment variable.
+Run the automated installation script from anywhere. It compiles a standalone `glia.exe` binary, installs `rules.xml` to `~/.glia`, copies `glia.exe` to `~/.glia/bin`, and adds that folder to both your User `PATH` and current PowerShell session.
 
 1. Open PowerShell as a standard user.
-2. Run the batch launcher:
+2. Run directly from the web:
+   ```powershell
+   irm https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.ps1 | iex
+   ```
+   Or from a local checkout:
    ```cmd
    scripts\install.bat
    ```
-   *(Or run directly via PowerShell: `powershell -ExecutionPolicy Bypass -File scripts\install.ps1`)*
+   *(Or via PowerShell: `powershell -ExecutionPolicy Bypass -File install.ps1`)*
 
 #### Option B: Manual Command Prompt Compilation & Path Setup
 1. Open the **Developer Command Prompt for VS 2022** (or standard cmd if MinGW is in your path).
@@ -123,12 +224,12 @@ Run the automated installation script. This script automatically detects Visual 
 
 ### 🔍 3. Verifying the Installation
 
-To confirm that `glia` is installed correctly and is accessible from any terminal, open a new shell window and run:
+To confirm that `glia` is installed correctly and is accessible from any terminal, open a new shell window (or stay in the same PowerShell window) and run:
 
 ```bash
-glia --help
+glia help
 ```
-If configured correctly, this will display the QuantaGlia interactive dashboard options and available commands!
+If configured correctly, this will display the available QuantaGlia commands!
 
 ---
 
