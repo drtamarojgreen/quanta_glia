@@ -148,6 +148,9 @@
   <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;QuickCommitCommand&quot;, [](){ return std::make_unique&lt;QuickCommitCommand&gt;(); });">
     <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
   </bypass>
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;RemoveBinariesCommand&quot;, [](){ return std::make_unique&lt;RemoveBinariesCommand&gt;(); });">
+    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
+  </bypass>
   <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;ReportCommand&quot;, [](){ return std::make_unique&lt;ReportCommand&gt;(); });">
     <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
   </bypass>

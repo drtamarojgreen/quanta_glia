@@ -37,6 +37,7 @@ GLIA_COMMON_SOURCES := \
 	src/app/glia_workspace_cmds.cpp \
 	src/app/glia_waste_cmds.cpp \
 	src/app/glia_prune_cmd.cpp \
+	src/app/glia_remove_binaries_cmd.cpp \
 	src/app/glia_discovery_cmds.cpp \
 	src/app/glia_score_cmds.cpp \
 	src/app/glia_qtl_cmd.cpp \
@@ -168,12 +169,12 @@ SDD_TEST_SOURCES := \
 	src/platform/platform.cpp
 
 ALL_SOURCES := $(sort src/vision/main.cpp $(VISION_SOURCES) $(VISION_TEST_SOURCES) $(GLIA_COMMON_SOURCES) $(SORREL_SOURCES) $(SDD_TEST_SOURCES) \
-	test/test_qtl.cpp test/test_rules.cpp test/test_workflow.cpp test/test_core_modules.cpp test/test_tui_core.cpp test/test_tui_utils.cpp src/app/glia_main.cpp)
+	test/test_qtl.cpp test/test_rules.cpp test/test_workflow.cpp test/test_core_modules.cpp test/test_tui_core.cpp test/test_tui_utils.cpp test/test_remove_binaries.cpp src/app/glia_main.cpp)
 ALL_OBJECTS := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(ALL_SOURCES))
 DEP_FILES := $(ALL_OBJECTS:.o=.d)
 
 .PHONY: all test run clean install-rules
-all: visionlint VisionLintTest sorrel glia test_qtl test_rules test_workflow test_core_modules test_tui_core test_tui_utils sorrel_test
+all: visionlint VisionLintTest sorrel glia test_qtl test_rules test_workflow test_core_modules test_tui_core test_tui_utils test_remove_binaries sorrel_test
 
 # Installs data/rules.xml to $GLIA_HOME (default ~/.glia), where glia reads it.
 install-rules:
@@ -209,6 +210,9 @@ test_tui_core: $(patsubst %.cpp,$(OBJ_DIR)/%.o,test/test_tui_core.cpp $(GLIA_COM
 test_tui_utils: $(patsubst %.cpp,$(OBJ_DIR)/%.o,test/test_tui_utils.cpp $(GLIA_COMMON_SOURCES))
 	$(CXX) -o $@ $^
 
+test_remove_binaries: $(patsubst %.cpp,$(OBJ_DIR)/%.o,test/test_remove_binaries.cpp $(GLIA_COMMON_SOURCES)) | install-rules
+	$(CXX) -o $@ $^
+
 sorrel_test: $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(SDD_TEST_SOURCES)) | install-rules
 	$(CXX) -o $@ $^
 
@@ -222,6 +226,6 @@ $(OBJ_DIR)/%.o: %.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 clean:
-	rm -rf $(OBJ_DIR) visionlint VisionLintTest sorrel glia test_qtl test_rules test_workflow test_core_modules test_tui_core test_tui_utils sorrel_test
+	rm -rf $(OBJ_DIR) visionlint VisionLintTest sorrel glia test_qtl test_rules test_workflow test_core_modules test_tui_core test_tui_utils test_remove_binaries sorrel_test
 
 -include $(DEP_FILES)

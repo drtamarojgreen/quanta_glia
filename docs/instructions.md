@@ -214,6 +214,7 @@ These act on the repository in the current directory.
 | `glia checkout-latest` | Run `git fetch --all`, then check out the most recently committed branch |
 | `glia update-repo` | Run `git fetch`, `git pull --rebase`, then `git push`. **This pushes to the remote** |
 | `glia prune-current` | Ask about each untracked file. **Confirmed files are deleted** |
+| `glia remove-binaries [path] [--dry-run] [--yes\|-y]` | Detect compiled binaries and build artifacts (ELF/PE/Mach-O headers and extensions configured in [`rules.xml`](#rules)) in a Git repository. Prompts per file by default (`y`/`n`/`a`/`q`), uses `git rm -f` for tracked binaries and filesystem removal for untracked ones, skips `.git/` and nested repositories, and preserves non-compiled assets such as images and PDFs |
 
 ## Workspace
 

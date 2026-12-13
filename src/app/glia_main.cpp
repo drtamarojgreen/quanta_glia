@@ -8,6 +8,7 @@
 #include "glia_discovery_cmds.h"
 #include "glia_score_cmds.h"
 #include "glia_prune_cmd.h"
+#include "glia_remove_binaries_cmd.h"
 #include "glia_init_cmd.h"
 #include "harvest_cmd.h"
 #include "report_cmd.h"
@@ -62,6 +63,7 @@ void registerAllCreators() {
     reg("AuditCommand", [](){ return std::make_unique<AuditCommand>(); });
     reg("PruneCommand", [](){ return std::make_unique<PruneCommand>(); });
     reg("PruneCurrentCommand", [](){ return std::make_unique<PruneCurrentCommand>(); });
+    reg("RemoveBinariesCommand", [](){ return std::make_unique<RemoveBinariesCommand>(); });
     reg("GliaInitCommand", [](){ return std::make_unique<GliaInitCommand>(); });
     reg("ConfigCommand", [](){ return std::make_unique<ConfigCommand>(); });
     reg("AnnotateCommand", [](){ return std::make_unique<AnnotateCommand>(); });

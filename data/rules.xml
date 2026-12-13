@@ -73,6 +73,20 @@
     <param key="default_message" value="Standardize structural implementation"/>
   </command>
   <command name="prune-current" description="Remove unmanaged filesystem artifacts" type="internal" target="PruneCurrentCommand"/>
+  <command name="remove-binaries" description="Remove compiled binaries and build artifacts from a repository" type="internal" target="RemoveBinariesCommand">
+    <list name="extensions">
+        <item>.exe</item>
+        <item>.dll</item>
+        <item>.so</item>
+        <item>.dylib</item>
+        <item>.o</item>
+        <item>.obj</item>
+        <item>.a</item>
+        <item>.lib</item>
+        <item>.pyc</item>
+        <item>.class</item>
+    </list>
+  </command>
 
   <!-- Workspace Intelligence -->
   <command name="workspace-status" description="Evaluate health across distributed repository nodes" type="internal" target="WorkspaceStatusCommand">

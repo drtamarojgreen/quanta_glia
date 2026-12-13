@@ -87,6 +87,7 @@ set(GLIA_SOURCES_NO_MAIN
     src/app/glia_workspace_cmds.cpp
     src/app/glia_waste_cmds.cpp
     src/app/glia_prune_cmd.cpp
+    src/app/glia_remove_binaries_cmd.cpp
     src/app/glia_discovery_cmds.cpp
     src/app/glia_score_cmds.cpp
     src/app/glia_qtl_cmd.cpp
@@ -162,6 +163,10 @@ target_include_directories(test_tui_core PRIVATE src)
 
 add_executable(test_tui_utils test/test_tui_utils.cpp ${GLIA_SOURCES_NO_MAIN})
 target_include_directories(test_tui_utils PRIVATE src)
+
+add_executable(test_remove_binaries test/test_remove_binaries.cpp ${GLIA_SOURCES_NO_MAIN})
+add_dependencies(test_remove_binaries install_rules)
+target_include_directories(test_remove_binaries PRIVATE src)
 
 # SDD Test binary
 add_executable(sorrel_test
