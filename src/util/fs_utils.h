@@ -11,15 +11,86 @@ namespace glia::util {
     namespace fs = std::filesystem;
 
     inline std::string findRepoRoot() {
-        fs::path curr = fs::current_path();
+        std::error_code ec;
+        fs::path curr = fs::current_path(ec);
+        if (ec) return ".";
+        const fs::path start = curr;
         while (curr.has_parent_path()) {
-            if (fs::exists(curr / "data" / "rules.xml") || fs::exists(curr / ".git")) {
-                return curr.string();
+            try {
+                if (fs::exists(curr / "data" / "rules.xml") || fs::exists(curr / ".git")) {
+                    return curr.string();
+                }
+            } catch (const fs::filesystem_error&) {
+                break;
             }
             if (curr.parent_path() == curr) break;  // reached the filesystem root
             curr = curr.parent_path();
         }
-        return fs::current_path().string();
+        return start.string();
+    }
+
+    // Walks regular source files under root, pruning ignored directories, dot-directories,
+    // nested git repositories, symlinks, and oversized files before descending into them.
+    template <typename Callback>
+    inline void forEachSourceFile(const fs::path& root,
+                                  const std::vector<std::string>& ignoredDirs,
+                                  const std::vector<std::string>& extensions,
+                                  bool skipWorkspace,
+                                  Callback&& onFile,
+                                  uintmax_t maxFileBytes = 512 * 1024,
+                                  size_t maxEntries = 50000) {
+        std::error_code ec;
+        if (!fs::is_directory(root, ec)) return;
+        const fs::path workspaceDir = root / "workspace";
+        auto isIgnoredName = [&](const std::string& name) {
+            if (name.empty()) return false;
+            if (name[0] == '.') return true;
+            if (name == "build" || name == "node_modules") return true;
+            for (const auto& dir : ignoredDirs) {
+                if (!dir.empty() && name == dir) return true;
+            }
+            return false;
+        };
+        auto hasAllowedExt = [&](const fs::path& p) {
+            const std::string ext = p.extension().string();
+            for (const auto& allowed : extensions) {
+                if (ext == allowed) return true;
+            }
+            return false;
+        };
+
+        fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec);
+        fs::recursive_directory_iterator end;
+        size_t visited = 0;
+        while (!ec && it != end && visited < maxEntries) {
+            ++visited;
+            const fs::path current = it->path();
+            std::error_code entryEc;
+            const bool isSym = it->is_symlink(entryEc);
+            if (entryEc || isSym) {
+                it.disable_recursion_pending();
+                it.increment(ec);
+                continue;
+            }
+            if (it->is_directory(entryEc)) {
+                const std::string name = current.filename().string();
+                const bool isWs = skipWorkspace && current == workspaceDir;
+                std::error_code gitEc;
+                const bool nestedRepo = current != root && fs::exists(current / ".git", gitEc);
+                if (isWs || isIgnoredName(name) || nestedRepo) {
+                    it.disable_recursion_pending();
+                }
+                it.increment(ec);
+                continue;
+            }
+            if (it->is_regular_file(entryEc) && !entryEc && hasAllowedExt(current)) {
+                const auto sz = it->file_size(entryEc);
+                if (!entryEc && sz <= maxFileBytes) {
+                    onFile(current);
+                }
+            }
+            it.increment(ec);
+        }
     }
 
     // A directory in the temporary directory that only this user can read, or "".

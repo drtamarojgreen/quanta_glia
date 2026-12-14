@@ -34,34 +34,23 @@ glia::core::CommandResult WasteScanCommand::execute(const std::vector<std::strin
     std::vector<std::vector<std::string>> rows;
     auto bypass = glia::util::Bypass::load();
 
-    for (const auto& entry : fs::recursive_directory_iterator(".")) {
-        bool skip = false;
-        for (const auto& ignored : globals.ignoredDirs) {
-             if (!ignored.empty() && entry.path().string().find(ignored) != std::string::npos) { skip = true; break; }
-        }
-        if (skip || !entry.is_regular_file()) continue;
-
-        std::string ext = entry.path().extension().string();
-        bool validExt = false;
-        for (const auto& e : globals.extensions) if (e == ext) { validExt = true; break; }
-        if (!validExt) continue;
-
-        std::ifstream file(entry.path());
+    glia::util::forEachSourceFile(fs::current_path(), globals.ignoredDirs, globals.extensions, true, [&](const fs::path& filePath) {
+        std::ifstream file(filePath);
         std::string line;
         int lineNum = 0;
         while (std::getline(file, line)) {
             lineNum++;
             for (const auto& [name, regex] : patterns) {
                 if (std::regex_search(line, regex)) {
-                    if (bypass.covers(name, entry.path(), line)) continue;
+                    if (bypass.covers(name, filePath, line)) continue;
                     std::string snippet = line;
                     if (snippet.length() > 30) snippet = snippet.substr(0, 27) + "...";
-                    rows.push_back({entry.path().filename().string(), std::to_string(lineNum), snippet});
+                    rows.push_back({filePath.filename().string(), std::to_string(lineNum), snippet});
                     break;
                 }
             }
         }
-    }
+    });
 
     std::cout << "bypassed_violations = " << bypass.bypassed() << std::endl;
     if (rows.empty()) return {glia::core::ExitCode::Success, Translator::t("msg_clear")};
@@ -85,27 +74,18 @@ glia::core::CommandResult VerifyStructureCommand::execute(const std::vector<std:
     std::vector<std::vector<std::string>> rows;
     auto bypass = glia::util::Bypass::load();
 
-    for (const auto& entry : fs::recursive_directory_iterator(".")) {
-        bool skip = false;
-        for (const auto& ignored : globals.ignoredDirs) if (!ignored.empty() && entry.path().string().find(ignored) != std::string::npos) { skip = true; break; }
-        if (skip || !entry.is_regular_file()) continue;
-
-        std::string ext = entry.path().extension().string();
-        bool validExt = false;
-        for (const auto& e : globals.extensions) if (e == ext) { validExt = true; break; }
-        if (!validExt) continue;
-
-        std::ifstream file(entry.path());
+    glia::util::forEachSourceFile(fs::current_path(), globals.ignoredDirs, globals.extensions, true, [&](const fs::path& filePath) {
+        std::ifstream file(filePath);
         std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 
         for (const auto& [name, regex] : violations) {
             auto found = glia::util::findViolations(name, content, regex);
             for (const auto& v : found) {
-                if (bypass.covers(name, entry.path(), v.snippet)) continue;
-                rows.push_back({entry.path().filename().string(), std::to_string(v.line), name, v.snippet});
+                if (bypass.covers(name, filePath, v.snippet)) continue;
+                rows.push_back({filePath.filename().string(), std::to_string(v.line), name, v.snippet});
             }
         }
-    }
+    });
 
     std::cout << "bypassed_violations = " << bypass.bypassed() << std::endl;
     if (rows.empty()) return {glia::core::ExitCode::Success, Translator::t("msg_clear")};
@@ -119,17 +99,8 @@ glia::core::CommandResult AuditRepetitionCommand::execute(const std::vector<std:
     std::vector<std::string> headers = {Translator::t("col_hash"), Translator::t("col_files"), Translator::t("col_snippet")};
     std::vector<std::vector<std::string>> rows;
 
-    for (const auto& entry : fs::recursive_directory_iterator(".")) {
-        bool skip = false;
-        for (const auto& ignored : globals.ignoredDirs) if (!ignored.empty() && entry.path().string().find(ignored) != std::string::npos) { skip = true; break; }
-        if (skip || !entry.is_regular_file()) continue;
-
-        std::string ext = entry.path().extension().string();
-        bool validExt = false;
-        for (const auto& e : globals.extensions) if (e == ext) { validExt = true; break; }
-        if (!validExt) continue;
-
-        std::ifstream file(entry.path());
+    glia::util::forEachSourceFile(fs::current_path(), globals.ignoredDirs, globals.extensions, true, [&](const fs::path& filePath) {
+        std::ifstream file(filePath);
         std::string line;
         std::vector<std::string> lines;
         while (std::getline(file, line)) {
@@ -142,10 +113,10 @@ glia::core::CommandResult AuditRepetitionCommand::execute(const std::vector<std:
             for (size_t i = 0; i <= lines.size() - windowSize; ++i) {
                 std::string block;
                 for (int j = 0; j < windowSize; ++j) block += lines[i+j] + "\n";
-                blockMap[block].push_back({entry.path().filename().string(), (int)i + 1});
+                blockMap[block].push_back({filePath.filename().string(), (int)i + 1});
             }
         }
-    }
+    });
 
     for (auto const& [block, occurrences] : blockMap) {
         if (occurrences.size() > 1) {

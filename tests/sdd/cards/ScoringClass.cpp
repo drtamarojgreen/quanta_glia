@@ -83,4 +83,21 @@ void scoring_verification() {
 
     fs::remove(fbackFile);
     fs::remove(lazyFile);
+
+    // Verify ignored, dot, and nested git directories are pruned without inflating violations
+    const fs::path hiddenDir = ".sdd_hidden_probe";
+    const fs::path nestedDir = "sdd_nested_probe";
+    fs::create_directories(hiddenDir);
+    fs::create_directories(nestedDir / ".git");
+    {
+        std::ofstream hOut(hiddenDir / "ignored.cpp");
+        hOut << "void probe() { ass" << "ert(tr" << "ue); }\n";
+        std::ofstream nOut(nestedDir / "nested.cpp");
+        nOut << "void probe() { ass" << "ert(tr" << "ue); }\n";
+    }
+    const int prunedViolations = scoreCmd.compute().violations;
+    std::error_code ec;
+    fs::remove_all(hiddenDir, ec);
+    fs::remove_all(nestedDir, ec);
+    std::cout << "score_ignored_dirs_pruned = " << (prunedViolations == initialViolations ? 1 : 0) << std::endl;
 }

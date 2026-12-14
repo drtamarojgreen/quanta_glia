@@ -87,6 +87,20 @@ def test_monochrome_uses_no_colors(open_terminal):
     assert codes <= {"0", "1", "2", "4", "7"}
 
 
+def test_monochrome_works_in_utf8_and_persists_across_restart(open_terminal, home):
+    t = open_terminal(rows=40, columns=100, LC_ALL="C.UTF-8")
+    t.send("theme:monochrome\r")
+    t.wait("Theme switched to monochrome")
+    t.click("Q Quit")
+    t.click("y Quit")
+    assert t.process.wait(timeout=8) == 0
+    assert '"tui_theme": "monochrome"' in (home / "state.json").read_text()
+
+    again = open_terminal(rows=40, columns=100, LC_ALL="C.UTF-8")
+    again.wait("Theme monochrome")
+    again.wait("System Core")
+
+
 # The 16 basic colors as xterm draws them. Terminals vary.
 BASIC = [(0, 0, 0), (205, 0, 0), (0, 205, 0), (205, 205, 0), (0, 0, 238), (205, 0, 205), (0, 205, 205), (229, 229, 229)]
 # Machado et al. 2009, for complete protanopia and deuteranopia, on linear RGB.

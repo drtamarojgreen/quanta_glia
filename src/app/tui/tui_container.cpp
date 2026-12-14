@@ -169,8 +169,9 @@ ContainerWorkspace::Config ContainerWorkspace::loadConfig() {
         fail("Unable to load " + kConfigName + ": " + reason);
         return m_config;
     };
+    if (!fs::is_regular_file(path, error)) return unusable("it can't be read");
     std::ifstream file(path);
-    if (!fs::is_regular_file(path, error) || !file) return unusable("it can't be read");
+    if (!file) return unusable("it can't be read");
     Fields loaded;
     int number = 0;
     for (std::string line; std::getline(file, line);) {

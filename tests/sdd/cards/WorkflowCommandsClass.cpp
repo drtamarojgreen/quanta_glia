@@ -25,7 +25,11 @@ void workflow_commands_verification() {
     std::string saved = previous ? previous : "";
     fs::path home = fs::temp_directory_path() / "glia_sdd_workflow_home";
     fs::remove_all(home);
+#ifdef _WIN32
+    _putenv_s("GLIA_HOME", home.string().c_str());
+#else
     setenv("GLIA_HOME", home.c_str(), 1);
+#endif
 
     // Workflow: creation from the SDLC template
     WorkflowCommand wf;
@@ -136,7 +140,11 @@ void workflow_commands_verification() {
               << (fs::exists(GliaPaths::workflowFile()) && !fs::exists(GliaPaths::taskboxFile())) << std::endl;
 
     fs::remove_all(home);
+#ifdef _WIN32
+    _putenv_s("GLIA_HOME", previous ? saved.c_str() : "");
+#else
     if (previous) setenv("GLIA_HOME", saved.c_str(), 1); else unsetenv("GLIA_HOME");
+#endif
 }
 
 }

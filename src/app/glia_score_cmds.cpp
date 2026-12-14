@@ -19,39 +19,36 @@ using glia::util::Translator;
 
 namespace glia::app {
 
+namespace {
+double parseParamDouble(const std::map<std::string, std::string>& params, const std::string& key, double initial) {
+    if (!params.count(key)) return initial;
+    double result = initial;
+    try {
+        size_t parsed = 0;
+        const std::string& raw = params.at(key);
+        const double value = std::stod(raw, &parsed);
+        if (parsed == raw.size() && std::isfinite(value)) result = value;
+    } catch (const std::exception&) {
+        result = initial;
+    }
+    return result;
+}
+}
+
 int countViolations(const RuleGlobals& globals, const std::vector<std::pair<std::string, std::regex>>& violations, glia::util::Bypass& bypass) {
     int totalViolations = 0;
     std::string root = glia::util::findRepoRoot();
-    const std::string workspace = (fs::path(root) / "workspace").string() + "/";
-    for (const auto& entry : fs::recursive_directory_iterator(root)) {
-        if (!entry.is_regular_file()) continue;
-        // Repositories cloned into workspace/ aren't part of this project.
-        if (entry.path().string().rfind(workspace, 0) == 0) continue;
-
-        bool ignored = false;
-        for (const auto& idir : globals.ignoredDirs) {
-            if (entry.path().string().find("/" + idir + "/") != std::string::npos ||
-                entry.path().string().find("./" + idir + "/") == 0) {
-                ignored = true;
-                break;
-            }
-        }
-        if (ignored) continue;
-
-        std::string ext = entry.path().extension().string();
-        bool validExt = false;
-        for (const auto& e : globals.extensions) if (e == ext) { validExt = true; break; }
-        if (!validExt) continue;
-
-        std::ifstream file(entry.path());
+    glia::util::forEachSourceFile(root, globals.ignoredDirs, globals.extensions, true, [&](const fs::path& filePath) {
+        std::ifstream file(filePath);
+        if (!file.is_open()) return;
         std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 
         for (const auto& [name, regex] : violations) {
             for (const auto& v : glia::util::findViolations(name, content, regex)) {
-                if (!bypass.covers(name, entry.path(), v.snippet)) totalViolations++;
+                if (!bypass.covers(name, filePath, v.snippet)) totalViolations++;
             }
         }
-    }
+    });
     return totalViolations;
 }
 
@@ -70,36 +67,20 @@ glia::core::CommandResult RestrictionsCommand::execute(const std::vector<std::st
     int totalViolations = 0;
     std::string root = glia::util::findRepoRoot();
     auto bypass = glia::util::Bypass::load(root);
-    for (const auto& entry : fs::recursive_directory_iterator(root)) {
-        if (!entry.is_regular_file()) continue;
-
-        bool ignored = false;
-        for (const auto& idir : globals.ignoredDirs) {
-            if (entry.path().string().find("/" + idir + "/") != std::string::npos ||
-                entry.path().string().find("./" + idir + "/") == 0) {
-                ignored = true;
-                break;
-            }
-        }
-        if (ignored) continue;
-
-        std::string ext = entry.path().extension().string();
-        bool validExt = false;
-        for (const auto& e : globals.extensions) if (e == ext) { validExt = true; break; }
-        if (!validExt) continue;
-
-        std::ifstream file(entry.path());
+    glia::util::forEachSourceFile(root, globals.ignoredDirs, globals.extensions, true, [&](const fs::path& filePath) {
+        std::ifstream file(filePath);
+        if (!file.is_open()) return;
         std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 
         for (const auto& [name, regex] : violations) {
             auto found = glia::util::findViolations(name, content, regex);
             for (const auto& v : found) {
-                if (bypass.covers(name, entry.path(), v.snippet)) continue;
-                std::cout << "RESTRICTION_VIOLATION [" << name << "] in " << entry.path().string() << " line " << v.line << std::endl;
+                if (bypass.covers(name, filePath, v.snippet)) continue;
+                std::cout << "RESTRICTION_VIOLATION [" << name << "] in " << filePath.string() << " line " << v.line << std::endl;
                 totalViolations++;
             }
         }
-    }
+    });
 
     std::cout << "total_restrictions_violations = " << totalViolations << std::endl;
     std::cout << "bypassed_violations = " << bypass.bypassed() << std::endl;
@@ -114,28 +95,10 @@ ScoreResult ScoreCommand::compute() const {
     // 1. Signal Calculation (LOC in src/ and include/)
     long long signal = 0;
     std::string root = glia::util::findRepoRoot();
-    std::vector<std::string> scanDirs = {root + "/src", root + "/include"};
+    std::vector<fs::path> scanDirs = {fs::path(root) / "src", fs::path(root) / "include"};
     for (const auto& dir : scanDirs) {
-        if (!fs::exists(dir)) continue;
-        for (const auto& entry : fs::recursive_directory_iterator(dir)) {
-            if (!entry.is_regular_file()) continue;
-
-            bool ignored = false;
-            for (const auto& idir : globals.ignoredDirs) {
-                if (entry.path().string().find("/" + idir + "/") != std::string::npos ||
-                    entry.path().string().find("./" + idir + "/") == 0) {
-                    ignored = true;
-                    break;
-                }
-            }
-            if (ignored) continue;
-
-            std::string ext = entry.path().extension().string();
-            bool validExt = false;
-            for (const auto& e : globals.extensions) if (e == ext) { validExt = true; break; }
-            if (!validExt) continue;
-
-            std::ifstream file(entry.path());
+        glia::util::forEachSourceFile(dir, globals.ignoredDirs, globals.extensions, false, [&](const fs::path& filePath) {
+            std::ifstream file(filePath);
             std::string line;
             while (std::getline(file, line)) {
                 std::string t = glia::util::trim(line);
@@ -143,7 +106,7 @@ ScoreResult ScoreCommand::compute() const {
                 if (t.find("//") == 0 || t.find("/*") == 0) continue;
                 signal++;
             }
-        }
+        });
     }
 
     // 2. Violations Calculation
@@ -174,19 +137,10 @@ ScoreResult ScoreCommand::compute() const {
     if (noise == 0) noise = 1.0; // Prevent div by zero
 
     // 4. Health Index Calculation
-    double violation_threshold = 100.0;
-    if (m_meta.params.count("violation_threshold")) {
-        violation_threshold = std::stod(m_meta.params.at("violation_threshold"));
-    }
-    double multiplier = 1.0;
-    if (m_meta.params.count("multiplier")) {
-        multiplier = std::stod(m_meta.params.at("multiplier"));
-    }
-
-    double penalty_per_violation = 1.0;
-    if (m_meta.params.count("penalty_per_violation")) {
-        penalty_per_violation = std::stod(m_meta.params.at("penalty_per_violation"));
-    }
+    double violation_threshold = parseParamDouble(m_meta.params, "violation_threshold", 100.0);
+    if (violation_threshold <= 0.0) violation_threshold = 100.0;
+    double multiplier = parseParamDouble(m_meta.params, "multiplier", 1.0);
+    double penalty_per_violation = parseParamDouble(m_meta.params, "penalty_per_violation", 1.0);
 
     double health_index = 1.0 - (static_cast<double>(violations) * penalty_per_violation / violation_threshold) * multiplier;
     if (health_index < 0) health_index = 0;

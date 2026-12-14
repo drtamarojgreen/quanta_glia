@@ -108,26 +108,11 @@ void QtlCommand::analyzeRepository(std::vector<QtlTask>& tasks) {
     };
 
     std::set<std::string> invalidSymptoms;
-    for (const auto& entry : fs::recursive_directory_iterator(root)) {
-        if (!entry.is_regular_file()) continue;
-        if (entry.path().filename() == "qtl_output.txt") continue;
+    glia::util::forEachSourceFile(root, globals.ignoredDirs, globals.extensions, true, [&](const fs::path& filePath) {
+        if (filePath.filename() == "qtl_output.txt") return;
 
-        bool ignored = false;
-        for (const auto& idir : globals.ignoredDirs) {
-            if (entry.path().string().find("/" + idir + "/") != std::string::npos ||
-                entry.path().string().find("./" + idir + "/") == 0) {
-                ignored = true;
-                break;
-            }
-        }
-        if (ignored) continue;
-
-        std::string ext = entry.path().extension().string();
-        bool validExt = false;
-        for (const auto& e : globals.extensions) if (e == ext) { validExt = true; break; }
-        if (!validExt) continue;
-
-        std::ifstream file(entry.path());
+        std::ifstream file(filePath);
+        if (!file.is_open()) return;
         std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 
         for (auto& task : tasks) {
@@ -135,7 +120,7 @@ void QtlCommand::analyzeRepository(std::vector<QtlTask>& tasks) {
                 if (symptomPatterns.count(symptom)) {
                     auto found = glia::util::findViolations(symptom, content, symptomPatterns[symptom]);
                     if (!found.empty()) {
-                        std::cout << "DEBUG: Found " << found.size() << " violations for symptom: " << symptom << " in " << entry.path().filename() << std::endl;
+                        std::cout << "DEBUG: Found " << found.size() << " violations for symptom: " << symptom << " in " << filePath.filename() << std::endl;
                         task.violationCount += static_cast<int>(found.size());
                     }
                 } else {
@@ -153,7 +138,7 @@ void QtlCommand::analyzeRepository(std::vector<QtlTask>& tasks) {
                 }
             }
         }
-    }
+    });
 }
 
 std::string QtlCommand::formatTaskList(const std::vector<QtlTask>& tasks) {

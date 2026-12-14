@@ -14,6 +14,8 @@ Is workflow_add_all_code = 0
 Is dynamic_cmds_loaded = 1
 Is dynamic_cmd_name = test-cmd
 Is dynamic_cmd_created = 1
+Is xml_malformed_safe = 1
+Is xml_legacy_rejected = 1
 
 Is robust_waste_scan_code = 0
 Is robust_verify_structure_code = 0
@@ -32,6 +34,7 @@ Is glia_health_index = 1
 Is glia_signal_noise_ratio >= 168.622
 Is glia_scoring_action = STABLE
 Is score_penalty_violation_delta = 2
+Is score_ignored_dirs_pruned = 1
 
 # This repository's exceptions, from data/bypass.xml
 Is bypass_entries = 142
@@ -68,3 +71,5 @@ Is tui_benchmark_timers = 3
 Is tui_tabs_drawn = 18
 Is tui_active_tab_follows_view = 1
 Is tui_modules = 6
+Is tui_monochrome_utf8_safe = 1
+Is tui_invalid_state_safe = 1

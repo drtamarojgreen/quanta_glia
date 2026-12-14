@@ -3,6 +3,7 @@
 #include "app/command_loader.h"
 #include "app/command_factory.h"
 #include "app/about.h"
+#include "util/xml_parser.h"
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -29,7 +30,34 @@ void dynamic_command_verification() {
         std::cout << "dynamic_cmd_created = " << (cmd != nullptr ? 1 : 0) << std::endl;
     }
 
-    if (std::filesystem::exists(testRules)) {
-        std::filesystem::remove(testRules);
+    // Verify malformed XML (missing '>' in closing tag and unclosed comment) never hangs
+    const std::string badRules = "test_rules_malformed.xml";
+    {
+        std::ofstream bad(badRules);
+        bad << "<glia_rules><command name=\"broken\"></command";
+    }
+    const bool truncatedSafe = (glia::util::XmlParser::parse(badRules) == nullptr);
+    {
+        std::ofstream bad(badRules);
+        bad << "<glia_rules><!-- unclosed";
+    }
+    const bool commentSafe = (glia::util::XmlParser::parse(badRules) == nullptr);
+    std::cout << "xml_malformed_safe = " << (truncatedSafe && commentSafe ? 1 : 0) << std::endl;
+
+    // Verify legacy <GliaRules> schema is rejected cleanly
+    const std::string legacyRules = "test_rules_legacy.xml";
+    {
+        std::ofstream legacy(legacyRules);
+        legacy << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+               << "<GliaRules><Command><Name>old</Name></Command></GliaRules>\n";
+    }
+    const bool legacyRejected = glia::app::CommandLoader::loadFromXml(legacyRules).empty() &&
+                                glia::app::CommandLoader::loadGlobals(legacyRules).extensions.empty();
+    std::cout << "xml_legacy_rejected = " << (legacyRejected ? 1 : 0) << std::endl;
+
+    for (const std::string& tmp : {testRules, badRules, legacyRules}) {
+        if (std::filesystem::exists(tmp)) {
+            std::filesystem::remove(tmp);
+        }
     }
 }

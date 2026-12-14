@@ -60,7 +60,12 @@ std::vector<std::string> card(const Style& style, const std::string& title, cons
     rows.push_back(panel + "  " + heading + panel + repeat(" ", rest - 3) + "\033[0m ");
     for (std::string line : text) {
         line = padText(line, width - 4);
-        for (size_t at = line.find("\033[0m"); at != std::string::npos; at = line.find("\033[0m", at + 1)) line.insert(at + 4, panel);
+        if (panel != "\033[0m") {
+            for (size_t at = line.find("\033[0m"); at != std::string::npos;
+                 at = line.find("\033[0m", at + 4 + panel.size())) {
+                line.insert(at + 4, panel);
+            }
+        }
         rows.push_back(panel + "  " + line + " \033[0m" + style.paint(&Theme::border, shade));
     }
     rows.push_back(" " + style.paint(&Theme::border, repeat(shade, width - 1)));

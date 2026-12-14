@@ -735,7 +735,20 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
         m_macro = std::make_unique<MacroRecorder>();
         m_macro->start();
     }
-    m_context.paneWidth = std::stoi(State::get("tui_pane_width", "80"));
+    const std::string savedWidth = State::get("tui_pane_width", "80");
+    try {
+        size_t parsed = 0;
+        const int width = std::stoi(savedWidth, &parsed);
+        if (parsed == savedWidth.size() && width >= 20 && width <= 500) {
+            m_context.paneWidth = width;
+        } else {
+            m_context.paneWidth = 80;
+            m_notifications->add("Ignoring out-of-range tui_pane_width in state.json: " + savedWidth, "WARNING");
+        }
+    } catch (const std::exception&) {
+        m_context.paneWidth = 80;
+        m_notifications->add("Ignoring invalid tui_pane_width in state.json: " + savedWidth, "WARNING");
+    }
     BenchmarkTimer::stop("tui_init");
 
     bool running = true;
@@ -758,7 +771,7 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
         if (!scoreCmd) return -1.0;
         try {
             return scoreCmd->compute().healthIndex;
-        } catch (const std::regex_error& e) {
+        } catch (const std::exception& e) {
             m_notifications->add(std::string("Unable to score the repository: ") + e.what(), "ERROR");
             return -1.0;
         }

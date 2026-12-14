@@ -99,8 +99,13 @@ void test_pruner_decisions_and_actions() {
 }
 
 void test_platform_helpers() {
+#ifdef _WIN32
+    _putenv_s("GLIA_TEST_VAR", "value");
+    _putenv_s("GLIA_TEST_ABSENT", "");
+#else
     setenv("GLIA_TEST_VAR", "value", 1);
     unsetenv("GLIA_TEST_ABSENT");
+#endif
     assert(platform::Environment::getVar("GLIA_TEST_VAR") == "value");
     assert(platform::Environment::getVar("GLIA_TEST_ABSENT").empty());
     assert(platform::Environment::isTerminal() == static_cast<bool>(isatty(STDOUT_FILENO)));

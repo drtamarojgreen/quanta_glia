@@ -411,3 +411,38 @@ def test_workspace_view_without_the_status_command(home):
 
 def test_session_history_is_capped_in_the_sparkline(home):
     assert "▆" not in dashboard(home, *(["g"] * 25), "A").split("Health Sparkline:")[-1].split("\n")[0]
+
+
+def test_legacy_and_malformed_rules_report_clear_error_without_hanging(home):
+    rules = home / ".glia" / "rules.xml"
+    rules.write_text('<?xml version="1.0" encoding="UTF-8"?>\n<GliaRules><Command><Name>old</Name></Command></GliaRules>\n')
+    r = glia(home, stdin="q\n", timeout=5)
+    assert r.returncode != 0
+    assert "incompatible version" in r.stderr
+
+    rules.write_text('<glia_rules><command name="status"></command')
+    r = glia(home, stdin="q\n", timeout=5)
+    assert r.returncode != 0
+    assert "invalid or from an incompatible version" in r.stderr
+
+
+def test_invalid_state_and_config_do_not_crash_dashboard(home):
+    (home / "state.json").write_text('{"tui_pane_width": "corrupt", "tui_theme": "legacy-dark"}\n')
+    (home / "config.yaml").write_text("max_repos: invalid\nmax_depth: 7 # inline\n")
+    out = dashboard(home, "3")
+    assert "Ignoring invalid tui_pane_width" in out
+    assert "Theme: default" in out
+
+
+def test_score_and_dashboard_prune_ignored_dot_and_nested_repo_dirs(home):
+    bad = "void f() { ass" + "ert(tr" + "ue); }\n"
+    for rel in (".cache/bad.cpp", "node_modules/pkg/bad.js", "build/bad.cpp", ".git/bad.cpp",
+                "workspace/sub/bad.cpp", "nested_repo/bad.cpp"):
+        target = home / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(bad)
+    (home / "nested_repo" / ".git").mkdir(parents=True, exist_ok=True)
+    score_out = glia(home, "score", timeout=10)
+    assert score_out.returncode == 0
+    assert "VIOLATIONS = 0" in score_out.stdout
+    assert "System Health: 100%" in dashboard(home)

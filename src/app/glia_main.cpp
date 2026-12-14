@@ -89,69 +89,78 @@ void registerAllCreators() {
 }
 
 int main(int argc, char** argv) {
-    using glia::util::BenchmarkTimer;
-    BenchmarkTimer::start("boot");
-    registerAllCreators();
+    try {
+        using glia::util::BenchmarkTimer;
+        BenchmarkTimer::start("boot");
+        registerAllCreators();
 
-    Config appCfg;
-    appCfg.load("config.yaml");
+        Config appCfg;
+        appCfg.load("config.yaml");
 
-    const std::string rulesPath = glia::util::findRulesXml();
+        const std::string rulesPath = glia::util::findRulesXml();
 
-    CommandRegistry registry;
-    auto metaList = CommandLoader::loadFromXml(rulesPath);
-    auto globals = CommandLoader::loadGlobals(rulesPath);
-    Translator::load(globals.uiStrings);
-    State::load(appCfg.statePath);
-    BenchmarkTimer::stop("boot");
+        CommandRegistry registry;
+        auto metaList = CommandLoader::loadFromXml(rulesPath);
+        auto globals = CommandLoader::loadGlobals(rulesPath);
+        Translator::load(globals.uiStrings);
+        State::load(appCfg.statePath);
+        BenchmarkTimer::stop("boot");
 
-    for (const auto& meta : metaList) {
-        auto cmd = CommandFactory::create(meta);
-        if (cmd) {
-            cmd->configure(meta);
-            registry.registerCommand(std::move(cmd));
+        for (const auto& meta : metaList) {
+            auto cmd = CommandFactory::create(meta);
+            if (cmd) {
+                cmd->configure(meta);
+                registry.registerCommand(std::move(cmd));
+            }
         }
-    }
 
-    // Workflow tooling works from any directory, even without rules.xml.
-    if (!registry.getCommand("workflow")) registry.registerCommand(std::make_unique<WorkflowCommand>());
-    if (!registry.getCommand("taskbox")) registry.registerCommand(std::make_unique<TaskboxCommand>());
-    if (!registry.getCommand("review")) registry.registerCommand(std::make_unique<ReviewCommand>());
-    if (!registry.getCommand("clean")) registry.registerCommand(std::make_unique<CleanCommand>());
+        // Workflow tooling works from any directory, even without rules.xml.
+        if (!registry.getCommand("workflow")) registry.registerCommand(std::make_unique<WorkflowCommand>());
+        if (!registry.getCommand("taskbox")) registry.registerCommand(std::make_unique<TaskboxCommand>());
+        if (!registry.getCommand("review")) registry.registerCommand(std::make_unique<ReviewCommand>());
+        if (!registry.getCommand("clean")) registry.registerCommand(std::make_unique<CleanCommand>());
 
-    for (const auto& name : registry.listCommands()) {
-        registry.getCommand(name)->setRegistry(&registry);
-    }
-
-    glia::cli::ArgumentParser parser;
-    parser.parse(argc, argv);
-    std::vector<std::string> pos = parser.getPositional();
-    std::string cmdName = pos.empty() ? "status" : pos[0];
-
-    auto* cmd = registry.getCommand(cmdName);
-    glia::core::CommandResult result;
-    if (const auto topic = helpTopic(parser)) {
-        if (topic->empty()) std::cout << Translator::t("help_header") << "\n\n";
-        result = showHelp(registry, "glia", *topic);
-    } else if (cmd) {
-        State::set("last_cmd", cmdName);
-        cmd->setOptions(parser.getOptions());
-        result = cmd->execute(pos);
-        State::save(appCfg.statePath);
-    } else {
-        std::cerr << Translator::t("msg_error") << ": " << cmdName << "\n";
-        if (!std::filesystem::exists(rulesPath)) {
-            std::cerr << "No rules found at " << rulesPath << ". Build glia to install them.\n";
+        for (const auto& name : registry.listCommands()) {
+            registry.getCommand(name)->setRegistry(&registry);
         }
-        result = {glia::core::ExitCode::UsageError, ""};
-    }
 
-    if (!result.userMessage.empty()) {
-        bool isSuccess = (result.code == glia::core::ExitCode::Success || result.code == glia::core::ExitCode::PartialSuccess);
-        std::cout << (isSuccess ? Translator::t("msg_success") : Translator::t("msg_error"))
-                  << ": " << result.userMessage << std::endl;
-    }
-    for (const auto& hint : result.hints) std::cout << "  * " << hint << std::endl;
+        glia::cli::ArgumentParser parser;
+        parser.parse(argc, argv);
+        std::vector<std::string> pos = parser.getPositional();
+        std::string cmdName = pos.empty() ? "status" : pos[0];
 
-    return static_cast<int>(result.code);
+        auto* cmd = registry.getCommand(cmdName);
+        glia::core::CommandResult result;
+        if (const auto topic = helpTopic(parser)) {
+            if (topic->empty()) std::cout << Translator::t("help_header") << "\n\n";
+            result = showHelp(registry, "glia", *topic);
+        } else if (cmd) {
+            State::set("last_cmd", cmdName);
+            cmd->setOptions(parser.getOptions());
+            result = cmd->execute(pos);
+            State::save(appCfg.statePath);
+        } else {
+            std::cerr << Translator::t("msg_error") << ": " << cmdName << "\n";
+            std::error_code ec;
+            if (!std::filesystem::exists(rulesPath, ec)) {
+                std::cerr << "No rules found at " << rulesPath << ". Build glia to install them.\n";
+            } else if (metaList.empty()) {
+                std::cerr << "Rules file at " << rulesPath
+                          << " is invalid or from an incompatible version. Rebuild or reinstall glia to update it.\n";
+            }
+            result = {glia::core::ExitCode::UsageError, ""};
+        }
+
+        if (!result.userMessage.empty()) {
+            bool isSuccess = (result.code == glia::core::ExitCode::Success || result.code == glia::core::ExitCode::PartialSuccess);
+            std::cout << (isSuccess ? Translator::t("msg_success") : Translator::t("msg_error"))
+                      << ": " << result.userMessage << std::endl;
+        }
+        for (const auto& hint : result.hints) std::cout << "  * " << hint << std::endl;
+
+        return static_cast<int>(result.code);
+    } catch (const std::exception& e) {
+        std::cerr << "Fatal error: " << e.what() << "\n";
+        return static_cast<int>(glia::core::ExitCode::InternalFailure);
+    }
 }

@@ -16,7 +16,7 @@ std::vector<CommandMetadata> CommandLoader::loadFromXml(const std::string& path)
     // Load from main rules file
     auto root = glia::util::XmlParser::parse(path);
     BenchmarkTimer::stop("xml_parse");
-    if (root) {
+    if (root && root->name == "glia_rules") {
         for (const auto& child : root->children) {
             if (child->name == "command") {
                 CommandMetadata meta;
@@ -45,11 +45,13 @@ std::vector<CommandMetadata> CommandLoader::loadFromXml(const std::string& path)
     // Load from plugins directory
     namespace fs = std::filesystem;
     const fs::path pluginDir = fs::path(glia::util::gliaHome()) / "plugins";
-    if (fs::exists(pluginDir)) {
-        for (const auto& entry : fs::directory_iterator(pluginDir)) {
-            if (entry.path().extension() == ".xml") {
-                auto pRoot = glia::util::XmlParser::parse(entry.path().string());
-                if (!pRoot) continue;
+    std::error_code ec;
+    if (fs::is_directory(pluginDir, ec)) {
+        for (auto it = fs::directory_iterator(pluginDir, fs::directory_options::skip_permission_denied, ec);
+             !ec && it != fs::directory_iterator(); it.increment(ec)) {
+            if (it->path().extension() == ".xml") {
+                auto pRoot = glia::util::XmlParser::parse(it->path().string());
+                if (!pRoot || pRoot->name != "glia_rules") continue;
                 for (const auto& child : pRoot->children) {
                     if (child->name == "command") {
                         CommandMetadata meta;
@@ -70,7 +72,7 @@ std::vector<CommandMetadata> CommandLoader::loadFromXml(const std::string& path)
 RuleGlobals CommandLoader::loadGlobals(const std::string& path) {
     RuleGlobals g;
     auto root = glia::util::XmlParser::parse(path);
-    if (!root) return g;
+    if (!root || root->name != "glia_rules") return g;
 
     for (const auto& child : root->children) {
         if (child->name == "globals") {

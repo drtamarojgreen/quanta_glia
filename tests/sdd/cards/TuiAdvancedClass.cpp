@@ -13,6 +13,7 @@
 #include <vector>
 #include "app/about.h"
 #include "app/status_cmd.h"
+#include "core/state.h"
 #include "util/benchmark_utils.h"
 #include "util/fs_utils.h"
 
@@ -64,7 +65,11 @@ std::set<std::string> matches(const std::string& text, const std::string& patter
 // or no longer reachable, isn't reported as implemented.
 void advanced_tui_verification() {
     using glia::util::BenchmarkTimer;
+#ifdef _WIN32
+    _putenv_s("TERM", "dumb");
+#else
     setenv("TERM", "dumb", 1);  // plain pages, whatever this runs in
+#endif
 
     for (const char* timer : {"boot", "xml_parse"}) {
         BenchmarkTimer::start(timer);
@@ -121,4 +126,21 @@ void advanced_tui_verification() {
     }
     std::cout << "tui_modules = " << present << std::endl;
     std::cout << "tui_modular_refactor = " << (present == 6 ? 1 : 0) << std::endl;
+
+    // Verify monochrome theme in UTF-8 card mode terminates cleanly without looping
+    glia::app::ThemeManager themes;
+    const bool monoSet = themes.setTheme("monochrome");
+    glia::app::Style utf8Style{&themes.current(), true};
+    const auto monoRows = glia::app::card(
+        utf8Style, "System", {utf8Style.paint(&glia::app::Theme::success, "* System Core")}, 40);
+    const bool monoSafe = monoSet && monoRows.size() == 3 &&
+                          monoRows[1].find("System Core") != std::string::npos && monoRows[1].size() < 256;
+    std::cout << "tui_monochrome_utf8_safe = " << (monoSafe ? 1 : 0) << std::endl;
+
+    // Verify corrupted state values never crash dashboard startup
+    const std::string savedWidth = glia::core::State::get("tui_pane_width", "80");
+    glia::core::State::set("tui_pane_width", "corrupt_width");
+    const std::string invalidOut = dashboard({"3"});
+    glia::core::State::set("tui_pane_width", savedWidth);
+    std::cout << "tui_invalid_state_safe = " << contains(invalidOut, {"Ignoring invalid tui_pane_width"}) << std::endl;
 }
