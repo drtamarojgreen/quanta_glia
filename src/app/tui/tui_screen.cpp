@@ -650,8 +650,13 @@ void Screen::draw(const std::string& prompt, const std::string& typed) {
     const int topRows = static_cast<int>(rows.size());
     const int bodyColumns = columns();
     std::vector<Hit> bodyHits;
-    std::vector<std::string> body;
-    for (std::string line : linesOf(m_frame.body)) {
+    std::vector<std::string> body = linesOf(m_frame.body);
+    while (!body.empty() && withoutColors(withoutLinks(body.back())).find_first_not_of(' ') == std::string::npos) body.pop_back();
+    // Only links and the cursor matter outside the rows in view, and a page can be a long file.
+    std::vector<bool> laidOut(body.size(), false);
+    auto layOut = [&](size_t i) {
+        if (laidOut[i]) return;
+        std::string line = body[i];
         if (line.size() > 8 && line.rfind("--- ", 0) == 0 && line.compare(line.size() - 4, 4, " ---") == 0) {
             line = color(m_theme.header) + (lines ? "\u258d" : "") + line.substr(4, line.size() - 8);
         } else if (line.rfind("---", 0) == 0 && line.find_first_not_of("-+ ") == std::string::npos) {
@@ -659,9 +664,12 @@ void Screen::draw(const std::string& prompt, const std::string& typed) {
             for (char c : line) rule += !lines || c == ' ' ? std::string(1, c) : c == '+' ? "\u253c" : "\u2500";
             line = color(m_theme.border) + rule;
         }
-        body.push_back(layoutLine(line, bodyColumns, static_cast<int>(body.size()), bodyHits, m_theme.base));
+        body[i] = layoutLine(line, bodyColumns, static_cast<int>(i), bodyHits, m_theme.base);
+        laidOut[i] = true;
+    };
+    for (size_t i = 0; i < body.size(); ++i) {
+        if (body[i].find(kOpen) != std::string::npos || body[i].find(kCursor) != std::string::npos) layOut(i);
     }
-    while (!body.empty() && withoutColors(body.back()).find_first_not_of(' ') == std::string::npos) body.pop_back();
     remember(bodyHits, Group::Page);
 
     const int bodyRows = static_cast<int>(body.size());
@@ -671,6 +679,7 @@ void Screen::draw(const std::string& prompt, const std::string& typed) {
         m_scroll = std::max(m_cursorRow - m_bodyHeight + 1, std::min(m_scroll, m_cursorRow));
     }
     m_scroll = std::max(0, std::min(m_scroll, bodyRows - m_bodyHeight));
+    for (int i = m_scroll; i < std::min(bodyRows, m_scroll + m_bodyHeight); ++i) layOut(static_cast<size_t>(i));
     if (m_cursorRow >= 0) {
         m_cursorRow += topRows - m_scroll;
         m_cursorColumn += kMargin;

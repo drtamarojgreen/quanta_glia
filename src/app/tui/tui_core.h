@@ -12,8 +12,8 @@ namespace glia::app {
 enum class TuiMode { Normal, Palette, Command, Vim };
 enum class TuiView {
     Dashboard, Workspace, Notifications, AuditTrail, Explorer,
-    Plugins, Changelog, Tenant, History, Diff, Profile,
-    Settings, Analytics, Alerts, Privacy, Benchmarks,
+    Plugins, Changelog, History, Diff,
+    Settings, Analytics, Alerts, Benchmarks,
     Container
 };
 
@@ -44,7 +44,6 @@ struct TuiContext {
     std::string pin = "1234";
     bool absoluteTime = true;
     bool caseSensitive = false;
-    bool telemetry = false;
 };
 
 class UndoRedoManager {

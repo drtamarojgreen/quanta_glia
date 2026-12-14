@@ -38,14 +38,11 @@ std::string viewLabel(TuiView view, bool abbreviated) {
         case TuiView::Explorer: return "Explorer";
         case TuiView::Plugins: return "Plugins";
         case TuiView::Changelog: return "Changelog";
-        case TuiView::Tenant: return "Tenant";
         case TuiView::History: return "History";
         case TuiView::Diff: return "Diff";
-        case TuiView::Profile: return "Profile";
         case TuiView::Settings: return "Settings";
         case TuiView::Analytics: return "Analytics";
         case TuiView::Alerts: return "Alerts";
-        case TuiView::Privacy: return "Privacy";
         case TuiView::Benchmarks: return "Benchmarks";
         case TuiView::Container: return "Container";
     }
@@ -78,13 +75,10 @@ const std::vector<Feature>& features() {
         {"5", "Explorer", "The contents of rules.xml as a tree.", TuiView::Explorer},
         {"6", "Plugins", "Installed commands and sample marketplace entries.", TuiView::Plugins},
         {"7", "Changelog", "The start of docs/glia_enhancements.md.", TuiView::Changelog},
-        {"t", "Tenant", "Switch to another tenant or organization.", TuiView::Tenant},
         {"8", "History", "Commands entered in this session.", TuiView::History},
-        {"9", "Diff", "A sample side-by-side diff.", TuiView::Diff},
+        {"9", "Diff", "View a file in the container, or compare two side by side.", TuiView::Diff},
         {"A", "Analytics", "Health over time and session counts.", TuiView::Analytics},
-        {"Y", "Privacy", "What data is collected.", TuiView::Privacy},
         {"!", "Alerts", "Warnings about health and session load.", TuiView::Alerts},
-        {"U", "User", "The user profile.", TuiView::Profile},
         {"S", "Settings", "The settings of this session, and the color themes.", TuiView::Settings},
         {"*", "Benchmarks", "Startup times.", TuiView::Benchmarks},
         {"C", "Container", "Edit a repository inside a Docker container.", TuiView::Container},
@@ -104,8 +98,9 @@ const std::vector<std::vector<std::string>>& keyRows() {
         {"Up/Down/PgUp/PgDn", "Scroll", "Move through a page that doesn't fit"},
         {"Esc", "Cancel", "Leave a prompt or field as it was, or clear what is typed"},
         {"1-9", "Switch View", "Navigate between TUI dashboards"},
-        {"S A ! Y U t *", "More Views", "Settings, Analytics, Alerts, Privacy, User, Tenant, Benchmarks"},
+        {"S A ! *", "More Views", "Settings, Analytics, Alerts, Benchmarks"},
         {"C", "Container", "Edit a repository inside a Docker container"},
+        {"< > R f", "Diff", "In Diff: enter the two files, read them again, show only changes"},
         {"P or :", "Palette", "Search and execute commands"},
         {"T", "Theme", "Next color theme. Settings lists them, and theme:NAME picks one"},
         {"B", "Bookmark", "Save current view for later"},
@@ -398,43 +393,11 @@ void StatusCommand::nextTheme() {
     useTheme(m_themes->currentName());
 }
 
-void StatusCommand::renderDiff() {
-    struct Row {
-        int number;
-        std::string original, modified;
-    };
-    const std::vector<Row> rows = {{1, "void main() {", "int main() {"}, {2, "  return;", "  return 0;"}};
-    // Each side is a column of line numbers and the text, so nothing has to divide them.
-    const int numbers = static_cast<int>(std::to_string(rows.back().number).size()) + 3;
-    const int width = std::max(40, pageWidth());
-    const int left = (width - 2) / 2;
-    const int right = width - 2 - left;
+void StatusCommand::renderDiff(const DiffViewer::Editing* editing) {
     Style style;
     style.theme = &m_themes->current();
-    auto side = [&](const std::string Theme::*color, const std::string& number, const std::string& text, int columns) {
-        const std::string gutter = std::string(std::max(0, numbers - 1 - static_cast<int>(number.size())), ' ') + number + " ";
-        std::cout << style.paint(&Theme::gutter, gutter) << style.paint(color, " " + padText(text, columns - numbers - 1));
-    };
-
-    std::cout << "--- Side-by-Side Diff Viewer ---\n\n";
-    side(&Theme::dim, "", "Original", left);
-    std::cout << "  ";
-    side(&Theme::dim, "", "Modified", right);
-    std::cout << "\n";
-    for (const auto& row : rows) {
-        auto original = wrapText("- " + row.original, left - numbers - 1);
-        auto modified = wrapText("+ " + row.modified, right - numbers - 1);
-        const size_t height = std::max(original.size(), modified.size());
-        original.resize(height);
-        modified.resize(height);
-        for (size_t i = 0; i < height; ++i) {
-            const std::string number = i == 0 ? std::to_string(row.number) : "";  // a wrapped line has one number
-            side(&Theme::error, number, original[i], left);
-            std::cout << "  ";
-            side(&Theme::success, number, modified[i], right);
-            std::cout << "\n";
-        }
-    }
+    style.lines = Screen::hasLines();
+    m_diff.render(std::cout, pageWidth(), style, m_screen->interactive, m_container->fields.containerId, editing);
 }
 
 void StatusCommand::renderSettings() {
@@ -653,7 +616,7 @@ std::string StatusCommand::runContainerWorkspace(double health, long long latenc
             if (glia::platform::Environment::isTerminal()) style = {&m_themes->current(), Screen::hasLines()};
             m_container->render(std::cout, pageWidth(), m_screen->visibleRows, style, editing);
             if (!m_screen->interactive) {
-                std::cout << " [1-4] Edit a field  [R1-R4] Revert it  [S/A/C/P/U/W] Press a button  [Q] Back\n";
+                std::cout << " [1-4] Edit a field  [R1-R4] Revert it  [S/A/C/M/K/P/U/W] Press a button  [Q] Back\n";
             }
         });
         page.help = "Click a field or button, or pick one with Tab. Type on a field to replace it, Enter to edit it. q goes back.";
@@ -722,6 +685,8 @@ std::string StatusCommand::runContainerWorkspace(double health, long long latenc
         raw.reset();  // so that Ctrl-C can stop what a button runs
         if (key == "s" || key == "S") press("setup", m_container->setup());
         else if (key == "a" || key == "A") press("archive", m_container->archive());
+        else if (key == "m" || key == "M") press("patch", m_container->makePatch());
+        else if (key == "k" || key == "K") press("patch copy", m_container->copyPatch());
         else if (key == "c" || key == "C") press("clean", m_container->clean());
         else if (key == "p" || key == "P") press("copy", m_container->copy());
         else if (key == "u" || key == "U") pushChanges(frame);
@@ -778,7 +743,6 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
     TuiView view = TuiView::Dashboard;
     long long lastLatency = 0;
     double health = 1.0;
-    std::string tenant = "default";
     m_undoRedo->push(std::to_string(static_cast<int>(view)));  // so undo can return to the first view
 
     auto goTo = [&](TuiView target) {
@@ -881,15 +845,6 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
         mode = TuiMode::Normal;
     };
 
-    const std::string tenantHelp = "Name of the tenant or organization to work in.";
-    auto renderTenant = [&](const std::string& typed) {
-        const Style style = m_screen->style();
-        std::cout << "--- Tenant ---\n Current tenant: " << tenant << "\n\n ";
-        if (!m_screen->interactive) std::cout << "[t] Switch to: \n";
-        else std::cout << link("t", tenantHelp, style.paint(&Theme::header, "t") + " Switch to  " +
-                                                    style.paint(&Theme::field, padText(" " + typed, 40))) << "\n";
-    };
-
     auto renderView = [&]() {
     if (view == TuiView::Dashboard && m_screen->interactive) renderDashboardCards(health);
     else if (view == TuiView::Dashboard) {
@@ -909,18 +864,9 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
         }
         Terminal::printTable(auditHeaders, auditRows);
     }
-    else if (view == TuiView::Tenant) {
-        renderTenant("");
-    }
     else if (view == TuiView::Explorer) renderTreeExplorer();
     else if (view == TuiView::Plugins) renderPluginManager();
     else if (view == TuiView::Analytics) renderAnalytics();
-    else if (view == TuiView::Privacy) {
-        std::cout << "--- Privacy Notice & Data Collection ---\n";
-        std::cout << " Telemetry: " << (m_context.telemetry ? "OPT-IN" : "OPT-OUT") << "\n";
-        std::cout << " We collect: Action frequency, system error rates.\n";
-        std::cout << " We DO NOT collect: Source code content, file names, PINs.\n";
-    }
     else if (view == TuiView::Benchmarks) renderBenchmarks();
     else if (view == TuiView::Alerts) {
         std::cout << "--- Threshold Alerts & Monitoring ---\n";
@@ -948,17 +894,6 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
     }
     else if (view == TuiView::Diff) renderDiff();
     else if (view == TuiView::Settings) renderSettings();
-    else if (view == TuiView::Profile) {
-        std::cout << "--- User Profile & SSO Login ---\n";
-        std::cout << " User: " << State::get("user_name", "glia_admin") << "\n";
-        std::cout << " Role: " << State::get("user_role", "SYSTEM_ARCHITECT") << "\n";
-        std::cout << " Auth: SSO_ACTIVE\n";
-        std::cout << " Permissions: READ, EXECUTE, PRUNE, AUDIT\n";
-        auto now = std::chrono::system_clock::now();
-        auto expires = now + std::chrono::hours(1);
-        std::time_t exp_c = std::chrono::system_clock::to_time_t(expires);
-        std::cout << " Token Expires: " << std::ctime(&exp_c);
-    }
     else if (view == TuiView::Changelog) {
         std::cout << "--- System Changelog ---\n";
         std::ifstream f("docs/glia_enhancements.md");
@@ -1012,7 +947,7 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
                     for (int i=0; i<3 && i<(int)all.size(); ++i) frame.status += all[i] + " ";
                     frame.status += "... ) ";
                 }
-                if (view == TuiView::Tenant) frame.fields = {"t"};
+                    if (view == TuiView::Diff) frame.fields = {m_diff.original.key, m_diff.modified.key};
                 return frame;
             };
             const Frame frame = mainFrame();
@@ -1100,9 +1035,6 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
             goTo(TuiView::History);
         } else if (input == "9") {
             goTo(TuiView::Diff);
-        } else if (input == "U" || input == "u") {
-            goTo(TuiView::Profile);
-            m_notifications->add("Performing SSO Handshake...", "INFO");
         } else if (input == "y") {
             m_context.clipboardRing.push_back(std::to_string(static_cast<int>(view)));
             m_notifications->add("Yanked view state to clipboard", "INFO");
@@ -1139,8 +1071,6 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
             goTo(TuiView::Analytics);
         } else if (input == "!" ) {
             goTo(TuiView::Alerts);
-        } else if (input == "Y" || input == "y") {
-            goTo(TuiView::Privacy);
         } else if (input == "*" ) {
             goTo(TuiView::Benchmarks);
         } else if (input == "M" || input == "m") {
@@ -1149,26 +1079,31 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
             for (size_t i = 0; i + 1 < keys.size(); ++i) {  // the last entry is this key press
                 std::cout << " REPLAY: " << keys[i] << "\n";
             }
-        } else if (action == "view_tenant" ) {
-            if (view != TuiView::Tenant) goTo(TuiView::Tenant);
+        } else if (view == TuiView::Diff && (input == m_diff.original.key || input == m_diff.modified.key)) {
+            auto& side = input == m_diff.original.key ? m_diff.original : m_diff.modified;
             std::optional<std::string> entered;
             if (!m_screen->interactive) {
-                entered = m_screen->askField("Switch to Tenant/Org", tenantHelp + " Blank keeps the current one.", pending);
-            } else if (!fromBar) {  // the bar only opens the page, and typing starts from its field
-                m_screen->focus = "t";
+                entered = m_screen->askField(side.label + " file", side.help + " Blank leaves this side out.", pending);
+            } else {
+                const bool replace = m_screen->selection == Screen::Selection::Text;
+                m_screen->focus = side.key;
                 const auto typing = [&](const std::string* text, size_t cursor) {
-                    const std::string marked = text->substr(0, cursor) + kCursorMark + text->substr(cursor);
-                    return makeFrame(view, mode, health, lastLatency, [&] { renderTenant(marked); });
+                    const DiffViewer::Editing editing{side.key, printable(text->substr(0, cursor)) + kCursorMark + printable(text->substr(cursor))};
+                    return makeFrame(view, mode, health, lastLatency, [&] { renderDiff(&editing); });
                 };
-                const auto edit = m_screen->edit("", tenantHelp + " Enter switches, Esc cancels.", typing);
-                m_screen->focus = "";
-                if (edit.accepted && edit.next.empty()) entered = edit.text;
+                const auto edit = m_screen->edit(replace ? "" : side.path, side.help + " Enter shows it, Esc cancels.", typing);
+                if (edit.accepted) entered = edit.text;
+                if (edit.advance) m_screen->focus = &side == &m_diff.original ? m_diff.modified.key : "";
                 pending = edit.next;
             }
-            if (entered && !trim(*entered).empty()) {
-                tenant = trim(*entered);
-                m_notifications->add("Context switched to " + tenant, "INFO");
+            if (entered && trim(*entered) != side.path) {
+                side.path = trim(*entered);
+                if (!m_diff.load(*m_container)) m_notifications->add("Unable to show the files: see the Diff page", "WARNING");
             }
+        } else if (view == TuiView::Diff && input == "R") {
+            if (!m_diff.load(*m_container)) m_notifications->add("Unable to show the files: see the Diff page", "WARNING");
+        } else if (view == TuiView::Diff && (input == "f" || input == "F")) {
+            m_diff.onlyChanges = !m_diff.onlyChanges;
         } else if (action == "switch_theme") {
             if (m_context.tutorialStep == 2) m_context.tutorialStep = 3;
             nextTheme();

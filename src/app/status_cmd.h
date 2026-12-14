@@ -4,6 +4,7 @@
 #include "command.h"
 #include "tui/tui_core.h"
 #include "tui/tui_container.h"
+#include "tui/tui_diff.h"
 #include "tui/tui_screen.h"
 #include "tui/tui_widgets.h"
 #include "tui/tui_input.h"
@@ -35,7 +36,7 @@ private:
     void renderPluginManager();
     void renderAnalytics();
     void renderBenchmarks();
-    void renderDiff();
+    void renderDiff(const DiffViewer::Editing* editing = nullptr);
     void renderDashboardCards(double health);
     std::string summary(TuiMode mode, double health) const;
     // The dialogs. Without a terminal they are questions, or aren't asked at all.
@@ -60,6 +61,7 @@ private:
     std::unique_ptr<MacroRecorder> m_macro;
     std::unique_ptr<WindowManager> m_windowManager;
     std::unique_ptr<ContainerWorkspace> m_container;
+    DiffViewer m_diff;
     std::unique_ptr<Screen> m_screen;
     TuiContext m_context;
     bool m_quitting = false;

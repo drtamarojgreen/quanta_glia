@@ -1,13 +1,13 @@
 #include "tui_container.h"
 #include "tui_screen.h"
 #include "../../platform/platform.h"
+#include "../../util/fs_utils.h"
 #include "../../util/repo_archive.h"
 #include "../../util/string_utils.h"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <fstream>
-#include <random>
 #include <sstream>
 #include <system_error>
 
@@ -22,6 +22,7 @@ namespace {
 constexpr int kMinLeftWidth = 38;
 constexpr int kMinRightWidth = 30;
 constexpr size_t kFailureLines = 6;
+constexpr size_t kLargestFile = 1000000;  // bytes that can be viewed
 
 const std::string kNameCharacters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-";
 const std::string kHexDigits = "0123456789abcdefABCDEF";
@@ -139,6 +140,8 @@ const std::vector<ContainerWorkspace::ButtonInfo>& ContainerWorkspace::buttonInf
         {"S", "Setup", "Clone, check out the commit, and copy REPO_start.tar to the host."},
         {"A", "Archive", "Copy the repository as it is now to the host, as REPO_end.tar."},
         {"C", "Clean", "Remove the repository and archives from the container. Asks first."},
+        {"M", "Make Patch", "Write what changed since the commit to REPO.patch, in the container."},
+        {"K", "Copy Patch", "Copy REPO.patch to the host, as Make Patch last wrote it."},
         {"P", "Copy", "Copy the path above to the host, file by file for a directory."},
         {"U", "Push Changes", "Commit the changes in REPO_end.tar on main and push them to origin. Asks first."},
         {"W", "Save config", "Write the fields to " + kConfigName + ", which is loaded when glia starts here."},
@@ -349,6 +352,36 @@ bool ContainerWorkspace::archive() {
     return true;
 }
 
+bool ContainerWorkspace::makePatch() {
+    if (!begin("Make Patch", true)) return false;
+    if (!isCommitHash(fields.commitHash)) return fail("Enter the commit hash that Setup started from");
+    if (!findHome()) return false;
+    // A separate index takes in files that git doesn't know yet, and leaves what is staged in
+    // the repository alone. The patch replaces an older one only once it is complete.
+    const std::string script =
+        "patch=\"$PWD/$1.patch\" && cd \"$1\" && GIT_INDEX_FILE=\"$(git rev-parse --absolute-git-dir)/glia_patch_index\" && "
+        "export GIT_INDEX_FILE && rm -f \"$GIT_INDEX_FILE\" && git read-tree \"$2^{commit}\" && git add -A && "
+        "git diff --cached --binary --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ \"$2^{commit}\" > \"$patch.tmp\"; "
+        "result=$?; rm -f \"$GIT_INDEX_FILE\"; "
+        "if [ $result -eq 0 ] && [ ! -s \"$patch.tmp\" ]; then echo \"Nothing has changed since $2\"; result=1; fi; "
+        "if [ $result -eq 0 ]; then mv \"$patch.tmp\" \"$patch\"; else rm -f \"$patch.tmp\"; exit $result; fi";
+    if (step("Create " + m_directory + ".patch", {"exec", "-w", m_home, fields.containerId, "sh", "-c", script, "sh",
+                                                  m_directory, fields.commitHash}).exitCode != 0) return false;
+    info("Copy Patch brings it to the host");
+    return true;
+}
+
+bool ContainerWorkspace::copyPatch() {
+    if (!begin("Copy Patch", true)) return false;
+    const std::string name = m_directory + ".patch";
+    if (!findHome()) return false;
+    const std::string check = "if [ ! -f \"$1\" ]; then echo 'There is no patch yet. Use Make Patch first.'; exit 1; fi";
+    if (step("Look up " + name, {"exec", fields.containerId, "sh", "-c", check, "sh", join(m_home, name)}).exitCode != 0) return false;
+    if (!confirmOverwrite({m_hostDir / name}) || !copyFile(join(m_home, name), m_hostDir / name)) return false;
+    info("Apply it with: git apply " + name);
+    return true;
+}
+
 bool ContainerWorkspace::clean() {
     // Everything set up in this container, and the repository in the field, which may be
     // from an earlier session.
@@ -363,7 +396,7 @@ bool ContainerWorkspace::clean() {
     std::vector<std::string> args = {"exec", fields.containerId, "rm", "-rf", "--"};
     std::string question = "Remove from the container, with any edits that aren't archived:\n";
     for (const auto& directory : directories) {
-        for (const char* suffix : {"", "_start.tar", "_end.tar"}) {
+        for (const char* suffix : {"", "_start.tar", "_end.tar", ".patch"}) {
             args.push_back(join(m_home, directory + suffix));
             question += "  " + printable(args.back()) + "\n";
         }
@@ -439,6 +472,33 @@ std::vector<std::string> ContainerWorkspace::git(const fs::path& directory, cons
     return program;
 }
 
+std::string ContainerWorkspace::readFile(const std::string& path, std::string& content) const {
+    if (!isContainerName(fields.containerId)) return "Enter a valid container ID on the Container page";
+    // Both commands run in the home directory, so only "~/" needs replacing.
+    std::string file = startsWith(path, "~/") ? path.substr(2) : path;
+    if (file.empty() || file[0] != '/') file = "./" + file;
+    const std::vector<std::string> shell = {"docker", "exec", fields.containerId, "sh", "-c"};
+
+    auto check = shell;
+    check.insert(check.end(), {"cd && if [ -d \"$1\" ]; then echo 'This is a directory'; exit 1; "
+                               "elif [ ! -f \"$1\" ]; then echo 'No such file'; exit 1; "
+                               "elif [ ! -r \"$1\" ]; then echo 'Permission denied'; exit 1; fi", "sh", file});
+    const auto checked = glia::util::runProgram(check);
+    if (checked.exitCode != 0) {
+        const std::string reason = printable(trim(checked.output));
+        return reason.empty() ? "Unable to read the file" : reason;
+    }
+
+    auto read = shell;
+    read.insert(read.end(), {"cd && head -c " + std::to_string(kLargestFile + 1) + " \"$1\"", "sh", file});
+    const auto result = glia::util::runProgram(read, false);
+    if (result.exitCode != 0) return "Unable to read the file";
+    if (result.output.size() > kLargestFile) return "The file is larger than 1 MB";
+    if (result.output.find('\0') != std::string::npos) return "This is a binary file";
+    content = result.output;
+    return "";
+}
+
 size_t ContainerWorkspace::Push::selected() const {
     size_t count = 0;
     for (const auto& change : changes) count += change.selected ? 1 : 0;
@@ -476,13 +536,8 @@ bool ContainerWorkspace::preparePush() {
         if (!findHome() || !archiveToHost("_end")) return false;
     }
 
-    std::random_device random;
-    m_pushDirectory = fs::temp_directory_path(error) / ("glia_push_" + std::to_string(random()) + std::to_string(random()));
-    if (error || !fs::create_directory(m_pushDirectory, error)) {
-        m_pushDirectory.clear();
-        return fail("Unable to create a temporary directory");
-    }
-    fs::permissions(m_pushDirectory, fs::perms::owner_all, error);
+    m_pushDirectory = glia::util::createPrivateDirectory("glia_push_");
+    if (m_pushDirectory.empty()) return fail("Unable to create a temporary directory");
 
     info("Extracting " + archivePath.filename().string());
     const std::string problem = glia::util::extractArchive(archivePath, m_pushDirectory, m_pushRepository);
@@ -667,7 +722,7 @@ void ContainerWorkspace::render(std::ostream& out, int width, int visibleRows, c
     std::vector<std::string> host;
     field(host, info[3]);
     host.push_back("");
-    buttons(host, "PUW");
+    buttons(host, "MKPUW");
     bool changed = false;
     for (const auto& f : info) changed = changed || fields.*f.value != m_saved.*f.value;
     host.push_back("");

@@ -167,12 +167,13 @@ def test_every_field_and_button_has_help_at_the_bottom(open_terminal):
     t.wait("Container Workspace")
     for text in ("ID or name of a running container", "What git clone gets", "The commit to start from",
                  "Clone, check out the commit", "Copy the repository as it is now", "Remove the repository and archives",
-                 "File or directory to copy", "Copy the path above"):
+                 "File or directory to copy", "Write what changed since the commit", "Copy REPO.patch to the host",
+                 "Copy the path above"):
         t.send("\t")
         t.wait("Help: " + text)
         assert text in t.help()
     t.send(SHIFT_TAB)
-    t.wait("Help: File or directory to copy")
+    t.wait("Help: Copy REPO.patch to the host")
 
 
 def test_clicking_a_field_edits_it_and_escape_keeps_it(open_terminal):
@@ -286,10 +287,10 @@ def test_typing_still_works(open_terminal):
     t = open_terminal()
     t.send("9\r")
     t.wait("Side-by-Side Diff Viewer")
-    t.send("t\r")
-    t.wait("Name of the tenant")
-    t.send("acmé\x7fe\r")
-    t.wait("Current tenant: acme")
+    t.send("acmé\x7fe\x7f")                # é is one character to erase
+    t.wait("Glia: acm ")
+    t.send("\x154\r")
+    t.wait("Session Audit Trail")
 
 
 def test_resizing_redraws(open_terminal):

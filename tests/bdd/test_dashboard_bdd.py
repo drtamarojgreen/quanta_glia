@@ -37,13 +37,11 @@ def test_dashboard_lists_commands_and_starts_the_tutorial(home):
     ("7", "System Changelog"),
     ("8", "Command History Search"),
     ("9", "Side-by-Side Diff Viewer"),
-    ("U", "User Profile"),
     ("S", "System Settings"),
     ("s", "System Settings"),
     ("A", "Health & Performance Analytics"),
     ("a", "Health & Performance Analytics"),
     ("!", "Threshold Alerts"),
-    ("Y", "Privacy Notice"),
     ("*", "System Benchmarks"),
 ])
 def test_keys_switch_views(home, key, heading):
@@ -140,8 +138,12 @@ def test_themes_cycle_and_persist(home):
     assert "Theme: high-contrast" in dashboard(home)
 
 
-def test_tenant_prompts_for_a_context(home):
-    assert "Context switched to acme" in dashboard(home, "t", "acme", "3")
+@pytest.mark.parametrize("key", ["U", "t", "Y"])
+def test_the_user_tenant_and_privacy_pages_are_gone(home, key):
+    out = dashboard(home, key, "3", "h", "")
+    assert f"Unknown command: {key}" in out
+    for text in ("Tenant", "Privacy", "User Profile", "SSO", "Telemetry"):
+        assert text not in out
 
 
 def test_lock_requires_the_pin(home):
@@ -366,19 +368,13 @@ def test_lower_case_p_still_pastes(home):
 
 
 @pytest.mark.parametrize("key,label", [
-    ("5", "Explorer"), ("6", "Plugins"), ("7", "Changelog"), ("8", "History"), ("9", "Diff"), ("U", "Profile"),
-    ("S", "Settings"), ("A", "Analytics"), ("!", "Alerts"), ("Y", "Privacy"), ("*", "Benchmarks"),
+    ("5", "Explorer"), ("6", "Plugins"), ("7", "Changelog"), ("8", "History"), ("9", "Diff"),
+    ("S", "Settings"), ("A", "Analytics"), ("!", "Alerts"), ("*", "Benchmarks"),
 ])
 def test_every_view_is_named_in_the_breadcrumbs_and_has_help(home, key, label):
     out = dashboard(home, key)
     assert f"> {label}\n" in out
     assert "[u/r] Undo/Redo" in out
-
-
-def test_tenant_view_shows_the_current_tenant(home):
-    out = dashboard(home, "t", "acme")
-    assert "Current tenant: acme" in out
-    assert "> Tenant" in out
 
 
 def test_undo_returns_to_the_first_view(home):
@@ -396,7 +392,7 @@ def test_letter_views_can_be_undone(home, key, heading):
 
 def test_tab_bar_and_hints_match_the_keys(home):
     out = dashboard(home)
-    assert "t: Tenant" in out and "T: Tenant" not in out
+    assert "T: Theme" in out and "C: Container" in out
     assert "[1-9] Switch View" in out
     cheat = dashboard(home, "h", "")
     assert "1-9" in cheat and "Quit" in cheat and "u / r" in cheat

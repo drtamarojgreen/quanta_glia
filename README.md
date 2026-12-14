@@ -17,7 +17,7 @@ Get up and running with QuantaGlia from any directory.
       ```powershell
       irm https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.ps1 | iex
       ```
-    Verify the installation with `glia help` (see [Build and Installation](#️-build-and-installation-quantaglia-c-toolkit) for all options and local installation instructions).
+    Verify the installation with `glia --help` (see [Build and Installation](#️-build-and-installation-quantaglia-c-toolkit) for all options and local installation instructions).
 
 2.  **Clone the repository (optional, for workspace scripts & development):**
     ```bash
@@ -227,9 +227,9 @@ Run the automated installation script from anywhere. It compiles a standalone `g
 To confirm that `glia` is installed correctly and is accessible from any terminal, open a new shell window (or stay in the same PowerShell window) and run:
 
 ```bash
-glia help
+glia --help
 ```
-If configured correctly, this will display the available QuantaGlia commands!
+If configured correctly, this will display the available QuantaGlia commands and the dashboard's keys. `glia COMMAND --help` shows a command's arguments without running it.
 
 ---
 
@@ -311,6 +311,9 @@ glia review [file|wildcard]                # search the review terms (default: *
 glia review store "term1" "term2"          # replace the review terms ("add" appends)
 
 glia clean                                 # archive ~/.glia/workflow and reset it
+
+glia workflow extract proj_end.tar         # unpack a repository archive from a container
+glia workflow ssh proj                     # make that repository use SSH for origin
 ```
 
 **Custom formats.** To use stages other than the SDLC, either replace the `stages` (`name|alias`) and `template` (`stage|task`) lists on the `workflow` command in `data/rules.xml` and rebuild, or create `~/.glia/workflow.conf`:
@@ -355,6 +358,51 @@ task review Audit {repo} at {commit} on {branch}
 See the [command reference](docs/instructions.md#repository-task-lists) for the details.
 
 **Tests:** `test/test_workflow.cpp` (unit, target `test_workflow`), `tests/bdd/test_workflow_commands.sh` / `tests/bdd/test_workflow_commands_bdd.py` (BDD; the same runner covers the other commands), and the `workflow_commands` SDD card (`tests/sdd/cards/WorkflowCommandsClass.cpp`, facts in `tests/sdd/facts/workflow_commands.facts`).
+
+## 🖥️ Dashboard and Container Workspace
+
+Run `glia` without arguments to open the dashboard. In a Linux or macOS terminal it works with the mouse and the keyboard: the top bar opens a page, the bottom line explains what is highlighted, and the page between them scrolls and follows the width of the terminal. `H` lists the keys, `T` changes the color theme, and `Q` quits after asking. On Windows, and in scripts, it prints plain pages and reads typed lines.
+
+**Container workspace (`C`).** Edit a repository inside a running Docker container, from the host:
+
+![Container page: fields for the container, repository URL and commit on the left, and the steps of a finished archive on the right](images/container.png)
+
+1. Enter the container ID, the repository URL and a commit hash. `W` saves them to `glia_container.yaml`, which is loaded the next time glia starts in that directory.
+2. `S` **Setup** clones the repository in the container, checks out the commit, and copies `REPO_start.tar` to the host.
+3. Edit the files in the container. The **Diff** page (`9`) shows a file from the container, or compares two side by side.
+4. `A` **Archive** copies the result to the host as `REPO_end.tar`. `P` **Copy** copies single files or directories. For a patch instead, `M` **Make Patch** writes everything that changed since the commit to `REPO.patch`, and `K` **Copy Patch** copies it to the host.
+5. `U` **Push Changes** lists the changed files for you to choose from, then commits them on `main` and pushes them to origin over SSH, from the host.
+6. `C` **Clean** removes the repository, the archives and the patch from the container.
+
+Compare two files in the container on the Diff page:
+
+![Diff page: two versions of a C++ file side by side, with line numbers and the added and changed lines marked](images/diff.png)
+
+Choose what to push, and edit the commit message:
+
+![Push Changes dialog: a commit message and four changed files, one of them turned off](images/push.png)
+
+The host needs `docker`, and for pushing also `git`, `tar` and `ssh` with a key that origin accepts. `glia_container.yaml` can hold a token in the repository URL, so don't commit it if yours does.
+
+**Other pages.** Workspace (`2`) shows the branch and state of each repository in `workspace/`:
+
+![Workspace page: three repositories with their branch, sync status and changes](images/workspace.png)
+
+The palette (`P`) finds a command and runs it after asking:
+
+![Command palette: the three commands that match a search for "workspace"](images/palette.png)
+
+There are seven color themes, including this one for light terminals:
+
+![Container page in the light theme, with the container ID being edited](images/light-theme.png)
+
+The screenshots use demo data: example repositories, and a stand-in for `docker`.
+
+The [command reference](docs/instructions.md#dashboard) has every key and the details. Some dashboard pages still show fixed text: the [completion plan](docs/tui_enhancements.md#completion-plan-placeholders-and-hard-coded-values) lists them, and what will replace each.
+
+**Tests:** `tests/bdd/` drives the dashboard through a real pseudo-terminal, with stand-ins for `docker` and `ssh`. The SDD cards measure it too. `tests/sdd/run_sdd_suite.sh` builds and runs them, and fails if a measurement doesn't match `tests/sdd/facts`.
+
+---
 
 ## Core Purpose
 
@@ -420,6 +468,7 @@ QuantaGlia simulates the behavior of biological glial cells: maintaining system 
 
 ### 🔍 Visual Interface
 
+- Finish the [terminal dashboard](#️-dashboard-and-container-workspace), following its [completion plan](docs/tui_enhancements.md#completion-plan-placeholders-and-hard-coded-values).
 - Develop a web-based dashboard to visualize pruning cycles, knowledge flows, and current repo health.
 
 ---

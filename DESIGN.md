@@ -32,6 +32,19 @@ To reduce code repetition and improve system modularity, `glia` transitions to a
 - **Dynamic Loading:** The `CommandRegistry` uses a `CommandLoader` module (based on `QtXml`) to discover and initialize commands at runtime.
 - **Metadata Centralization:** Command names, descriptions, and execution targets are managed centrally in XML, allowing for rapid expansion and easier auditing.
 
+## 6. Terminal Dashboard
+The dashboard is native C++ without a TUI library, as `RESTRICTIONS.md` requires.
+- **`status_cmd`:** The pages, their keys and the main loop. A page is text with marked links, so it doesn't need to know where it is drawn.
+- **`tui_screen`:** Turns a page into a screen: the top bar, the scrolling page, dialogs, the help line, the mouse and typing in place. Without a terminal it prints the same page and reads lines.
+- **`tui_widgets`:** The color themes, and the cards that pages are made of.
+- **`tui_container`:** The container workspace. It runs `docker` on the host, one step at a time, and reports each step as it happens.
+- **`tui_diff`:** Reads files from the container, and compares them with git.
+
+**Containers aren't trusted.** File names and contents are stripped of escape sequences before they are drawn. An extracted repository loses its hooks and settings. Push Changes builds its commit in a new temporary repository on the host, so nothing from the container's git configuration runs there.
+
+## 7. SDD Enforcement
+`sorrel_test` compares what the cards measure with `tests/sdd/facts`, and fails if a fact doesn't hold or nothing measures it. Cards measure behavior where they can. When a fact fails, the code is fixed. A fact only changes to a value that is at least as strict.
+
 ## Implementation Strategy
 Implementation will proceed through the SDD lifecycle:
 1. **Restrictions:** Define formal guardrails in `RESTRICTIONS.md`.

@@ -2,7 +2,9 @@
 #define GLIA_UTIL_FS_UTILS_H
 #include <cstdlib>
 #include <filesystem>
+#include <random>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace glia::util {
@@ -18,6 +20,16 @@ namespace glia::util {
             curr = curr.parent_path();
         }
         return fs::current_path().string();
+    }
+
+    // A directory in the temporary directory that only this user can read, or "".
+    inline fs::path createPrivateDirectory(const std::string& prefix) {
+        std::error_code error;
+        std::random_device random;
+        const fs::path directory = fs::temp_directory_path(error) / (prefix + std::to_string(random()) + std::to_string(random()));
+        if (error || !fs::create_directory(directory, error)) return fs::path();
+        fs::permissions(directory, fs::perms::owner_all, error);
+        return directory;
     }
 
     inline std::string expandUser(const std::string& path) {

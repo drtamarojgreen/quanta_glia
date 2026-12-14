@@ -291,12 +291,13 @@ The keys below also work: type one and press `Enter`. To select text with the mo
 | Key | What it does |
 |-----|--------------|
 | `1`-`9` | Dashboard, Workspace, Notifications, Audit Trail, Explorer, Plugins, Changelog, History, Diff |
-| `S` `A` `!` `Y` `U` `t` `*` | Settings, Analytics, Alerts, Privacy, User, Tenant, Benchmarks |
+| `S` `A` `!` `*` | Settings, Analytics, Alerts, Benchmarks |
 | `P` or `:` | Search for a command and run it |
 | Any command name | Run that command, after confirming. Commands take no arguments here |
 | `u` `r` | Undo or redo navigation |
 | `y` `p` | Remember the current view, and return to it |
 | `T` | Change to the next [theme](#themes) |
+| `<` `>` `R` `f` | On the Diff page: [view or compare files](#viewing-and-comparing-files) in the container |
 | `B` `E` | Bookmark the view, or export the session to a file |
 | `x` `g` `G` `+` `-` `D` | Select a row, jump to top or bottom, resize the pane, toggle dense mode |
 | `C` | Open the [container workspace](#container-workspace) |
@@ -304,7 +305,14 @@ The keys below also work: type one and press `Enter`. To select text with the mo
 | `L` | Lock the session until the PIN is entered (default `1234`) |
 | `N` `H` `M` | Notifications, cheat sheet, list the keys pressed this session |
 
-The health figure is the real `glia score` result, measured when the dashboard opens and after a command runs from it, or `n/a` without the `score` command. Some views show placeholder data: Diff, the Plugins marketplace and the User profile aren't connected to anything real yet.
+The health figure is the real `glia score` result, measured when the dashboard opens and after a command runs from it, or `n/a` without the `score` command.
+
+**Not real yet.** These parts of the dashboard show fixed text or do less than they seem to. The [completion plan](tui_enhancements.md#completion-plan-placeholders-and-hard-coded-values) covers all of them.
+
+- **Pages:** the Plugins marketplace, the System checks ("Operational") and the Changelog are fixed text.
+- **Settings:** only the theme, dense mode and the pane width can be changed, and dense mode is forgotten on exit.
+- **Estimates:** the CPU, memory and disk figures shown before a command runs aren't measured.
+- **Keys:** bookmarks (`B`) can't be opened, selecting a row (`x`) and jumping (`g`, `G`) only write a notification, and `j` and `k` do nothing in Vim mode.
 
 #### Themes
 
@@ -324,14 +332,16 @@ No theme uses green against red. Except in `monochrome`, success, warning and er
 
 ### Container workspace
 
-Press `C` in the dashboard to edit a repository inside a running Docker container. glia runs on the host and needs the `docker` command there. The container needs `sh`, `git`, `tar` and `find`. The fields and buttons are on the left, and the progress is on the right.
+Press `C` in the dashboard to edit a repository inside a running Docker container. glia runs on the host and needs the `docker` command there, and `git`, `tar` and `ssh` for [Push Changes](#push-changes). The container needs `sh`, `git`, `tar` and `find`. The fields and buttons are on the left, and the progress is on the right.
 
 | Key | What it does |
 |-----|--------------|
 | `1` `2` `3` | Enter the container ID, repository URL and commit hash |
 | `S` | Setup: in the container's home directory, clone the repository, check out the commit, create `REPO_start.tar`, and copy it to the host |
 | `A` | Archive: create `REPO_end.tar` from the repository as it is now, and copy it to the host |
-| `C` | Clean: after confirming, remove the repository and both archives from the container. This covers the repository in the URL field and any others set up in that container this session. Copies on the host stay |
+| `C` | Clean: after confirming, remove the repository, both archives and the patch from the container. This covers the repository in the URL field and any others set up in that container this session. Copies on the host stay |
+| `M` | Make Patch: in the container, write everything that changed since the commit to `REPO.patch` in the home directory. This includes new files, deleted files and commits made there, but not ignored files. What is staged in the repository stays as it is |
+| `K` | Copy Patch: copy `REPO.patch` to the host, as Make Patch last wrote it. Make it again after more edits. `git apply REPO.patch` applies it to a checkout of the commit |
 | `U` | Push Changes: commit the changes in `REPO_end.tar` on `main` and push them to origin, after [choosing the files](#push-changes) |
 | `W` | Save config: write the fields to `glia_container.yaml` |
 | `R1` to `R4` | Revert: put back a field's value from `glia_container.yaml`. The `[Revert]` button appears when the value differs |
@@ -347,6 +357,22 @@ In a terminal, text is typed into the field itself:
 - `Left`, `Right`, `Home`, `End`, `Delete` and `Ctrl-U` (erase all) work while editing.
 - `Enter` accepts the text and moves on. `Tab`, or a click somewhere else, also accepts it. `Esc` puts the old value back.
 
+#### Saved configuration
+
+If `glia_container.yaml` is in the directory glia is started in, it is loaded on start. It has the settings `container_id`, `repository_url`, `commit_hash` and `copy_path`. Only its owner can read it, but a password or token in the URL is saved as plain text, so don't commit a file that has one.
+
+#### Viewing and comparing files
+
+The Diff page (`9`) shows text files in the container set on the container page, without copying them to the host.
+
+| Key | What it does |
+|-----|--------------|
+| `<` `>` | Enter the file for the left and the right side. A relative path starts at the home directory |
+| `R` | Read the files again |
+| `f` | Switch between whole files and only the changes, with 3 lines around each |
+
+With one path, that file is shown on its own. With two, they are compared side by side: `-` marks a line that only the left file has or that was changed, and `+` the same for the right one. Files can be up to 1 MB. A directory or a binary file isn't shown.
+
 #### Push Changes
 
 Pushing is done on the host, with its SSH keys and git identity. The container doesn't need either.
@@ -359,8 +385,6 @@ Pushing is done on the host, with its SSH keys and git identity. The container d
 The files become one commit on top of `main` as it is on origin. If `main` has newer commits, the dialog says so. If the changes conflict with them, nothing is pushed. glia never force-pushes. ssh can't ask for a passphrase or about an unknown host here, so use an SSH agent and connect to the host once from a shell first.
 
 A container's repository isn't trusted on the host: its hooks, git settings and branches aren't used.
-
-If `glia_container.yaml` is in the directory glia is started in, it is loaded on start. It has the settings `container_id`, `repository_url`, `commit_hash` and `copy_path`. Only its owner can read it, but a password or token in the URL is saved as plain text, so don't commit a file that has one.
 
 ## Other binaries
 
@@ -427,7 +451,8 @@ docker run quanta_glia python3 scripts/quanta_glia.py workspace/one
 | `bash scripts/test_all.sh [--repo URL ...]` | Run all suites. Arguments go to `bootstrap.sh`. With none, it uses the existing workspace, and skips the workspace steps if that's empty |
 | `bash scripts/test_integration.sh` | Run a self-contained integration test of `quanta_glia.py` |
 | `bash scripts/test_workspace.sh` | Run the tests of every git repository in `workspace/`, using `test.sh`, pytest or `make test` |
-| `bash tests/bdd/test_workflow_commands.sh` | Build `glia` with CMake and run its BDD scenarios. Requires pytest. Set `GLIA_BIN` to skip the build, and `SORREL_BIN` to include the `sorrel` scenarios |
+| `bash tests/bdd/test_workflow_commands.sh` | Build `glia` with CMake and run its BDD scenarios. Requires pytest. Set `GLIA_BIN` to skip the build, `SORREL_BIN` to include the `sorrel` scenarios, and `SDD_BIN` to include those of `sorrel_test`. They need no Docker or network |
+| `bash tests/sdd/run_sdd_suite.sh` | Build `sorrel_test` with CMake, run every SDD card, and fail if a measurement doesn't match `tests/sdd/facts` |
 
 ### Python tools
 

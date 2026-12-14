@@ -53,6 +53,7 @@ GLIA_COMMON_SOURCES := \
 	src/app/tui/tui_widgets.cpp \
 	src/app/tui/tui_input.cpp \
 	src/app/tui/tui_container.cpp \
+	src/app/tui/tui_diff.cpp \
 	src/app/tui/tui_screen.cpp \
 	src/app/audit_cmd.cpp \
 	src/app/config_cmd.cpp \
@@ -93,6 +94,7 @@ SORREL_SOURCES := \
 	src/app/tui/tui_widgets.cpp \
 	src/app/tui/tui_input.cpp \
 	src/app/tui/tui_container.cpp \
+	src/app/tui/tui_diff.cpp \
 	src/app/tui/tui_screen.cpp \
 	src/app/annotate_cmd.cpp \
 	src/app/audit_cmd.cpp \
@@ -149,6 +151,7 @@ SDD_TEST_SOURCES := \
 	src/app/tui/tui_widgets.cpp \
 	src/app/tui/tui_input.cpp \
 	src/app/tui/tui_container.cpp \
+	src/app/tui/tui_diff.cpp \
 	src/app/tui/tui_screen.cpp \
 	src/app/annotate_cmd.cpp \
 	src/app/audit_cmd.cpp \

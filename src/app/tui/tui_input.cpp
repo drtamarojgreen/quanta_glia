@@ -10,7 +10,6 @@ KeyMapper::KeyMapper() {
     m_bindings["3"] = "view_notifications";
     m_bindings["P"] = "open_palette";
     m_bindings[":"] = "open_palette";
-    m_bindings["t"] = "view_tenant";
     m_bindings["T"] = "switch_theme";
     m_bindings["u"] = "undo";
     m_bindings["r"] = "redo";

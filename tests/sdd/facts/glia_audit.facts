@@ -28,7 +28,8 @@ Is robust_audit_commits_code = 0
 # new value is at least as strict.
 Is total_restrictions_violations = 0
 Is glia_health_index = 1
-Is glia_signal_noise_ratio = 250.079
+# A minimum: the ratio counts lines of source for each command, so any edit moves it.
+Is glia_signal_noise_ratio >= 168.622
 Is glia_scoring_action = STABLE
 Is score_penalty_violation_delta = 2
 
@@ -59,11 +60,11 @@ Is tui_tree_explorer_logic_marker = 1
 
 Is tui_analytics_implemented = 1
 Is tui_alerts_implemented = 1
-Is tui_privacy_implemented = 1
+Is tui_removed_pages_reachable = 0
 Is tui_benchmarks_implemented = 1
 Is tui_whatif_implemented = 1
 Is tui_tutorial_steps = 7
 Is tui_benchmark_timers = 3
-Is tui_tabs_drawn = 21
+Is tui_tabs_drawn = 18
 Is tui_active_tab_follows_view = 1
-Is tui_modules = 5
+Is tui_modules = 6

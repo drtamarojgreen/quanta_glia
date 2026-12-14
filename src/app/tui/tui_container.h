@@ -75,8 +75,13 @@ public:
     // Each action stops at its first failed step and returns whether every step succeeded.
     bool setup();
     bool archive();
+    bool makePatch();
+    bool copyPatch();
     bool clean();
     bool copy();
+
+    // Reads a text file in the container. Returns what went wrong, or "".
+    std::string readFile(const std::string& path, std::string& content) const;
 
     struct Change {
         char status;  // A, M, D or T, as git shows it

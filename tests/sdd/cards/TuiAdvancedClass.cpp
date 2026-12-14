@@ -88,7 +88,12 @@ void advanced_tui_verification() {
     std::cout << "tui_alerts_implemented = "
               << contains(dashboard(std::vector<std::string>(52, "g")), {"Jump to Top"}) *
                      contains(dashboard({"!"}), {"Threshold Alerts", "AL-00"}) << std::endl;
-    std::cout << "tui_privacy_implemented = " << contains(dashboard({"Y"}), {"Privacy Notice", "Telemetry: OPT-OUT"}) << std::endl;
+    // The User, Tenant and Privacy pages had nothing behind them, and were removed.
+    int removedPages = 0;
+    for (const char* key : {"U", "t", "Y"}) {
+        removedPages += contains(dashboard({key, "3"}), {"Unknown command: " + std::string(key)}) == 1 ? 0 : 1;
+    }
+    std::cout << "tui_removed_pages_reachable = " << removedPages << std::endl;
     std::cout << "tui_whatif_implemented = "
               << contains(dashboard({"about", "n", "y", ""}), {"Resource Impact Preview", "CPU: +0.1s", "Direct Execution: about"})
               << std::endl;
@@ -110,9 +115,10 @@ void advanced_tui_verification() {
 
     const std::filesystem::path modules = std::filesystem::path(glia::util::findRepoRoot()) / "src" / "app" / "tui";
     int present = 0;
-    for (const char* name : {"tui_core.cpp", "tui_widgets.cpp", "tui_input.cpp", "tui_screen.cpp", "tui_container.cpp"}) {
+    for (const char* name : {"tui_core.cpp", "tui_widgets.cpp", "tui_input.cpp", "tui_screen.cpp", "tui_container.cpp",
+                             "tui_diff.cpp"}) {
         present += std::filesystem::exists(modules / name) ? 1 : 0;
     }
     std::cout << "tui_modules = " << present << std::endl;
-    std::cout << "tui_modular_refactor = " << (present == 5 ? 1 : 0) << std::endl;
+    std::cout << "tui_modular_refactor = " << (present == 6 ? 1 : 0) << std::endl;
 }

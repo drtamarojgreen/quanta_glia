@@ -70,7 +70,8 @@ def names(path):
 def test_the_page_has_both_panels_and_returns_to_the_dashboard(box):
     out = box.run("C")
     for text in ("- Container Workspace -", "- Progress -", "[1] Container ID", "[2] Repository URL",
-                 "[3] Commit hash", "[S] Setup", "[A] Archive", "[C] Clean", "[4] Path", "[P] Copy"):
+                 "[3] Commit hash", "[S] Setup", "[A] Archive", "[C] Clean", "[4] Path", "[M] Make Patch", "[K] Copy Patch",
+                 "[P] Copy"):
         assert text in out
     assert out.rindex("Split-Pane Dashboard") > out.index("- Progress -")
 
@@ -91,6 +92,82 @@ def test_archive_holds_the_edits(box, home):
     box.run(*box.fields, "A")
     assert "proj/edited.txt" in names(home / "proj_end.tar")
     assert "proj/edited.txt" not in names(home / "proj_start.tar")
+
+
+def test_the_patch_buttons_come_before_copy(box):
+    out = box.run("C")
+    assert out.index("[M] Make Patch") < out.index("[K] Copy Patch") < out.index("[P] Copy") < out.index("[U] Push Changes")
+
+
+def test_a_patch_has_every_change_and_applies_to_the_commit(box, home, tmp_path):
+    box.run(*box.fields, "S")
+    proj = box.path / "proj"
+    commit(proj, "committed.txt", "committed in the container\n")
+    (proj / "f.txt").write_text("edited\n")
+    (proj / "fresh file.txt").write_text("untracked\n")
+    (proj / "image.bin").write_bytes(bytes(range(256)))
+    git(proj, "add", "f.txt")
+    before = git(proj, "status", "--porcelain")
+    out = box.run(*box.fields, "M", "K")
+    assert "Container patch finished" in out and "Container patch copy finished" in out
+    assert git(proj, "status", "--porcelain") == before            # what is staged stays as it was
+
+    clean = tmp_path / "clean"
+    git(tmp_path, "clone", "-q", box.url, "clean")
+    git(clean, "checkout", "-q", box.sha)
+    git(clean, "apply", str(home / "proj.patch"))
+    for name in ("committed.txt", "f.txt", "fresh file.txt", "image.bin"):
+        assert (clean / name).read_bytes() == (proj / name).read_bytes()
+
+
+def test_a_patch_removes_deleted_files_and_leaves_out_ignored_ones(box, home):
+    box.run(*box.fields, "S")
+    (box.path / "proj" / "f.txt").unlink()
+    (box.path / "proj" / ".gitignore").write_text("*.log\n")
+    (box.path / "proj" / "build.log").write_text("noise\n")
+    box.run(*box.fields, "M", "K")
+    patch = (home / "proj.patch").read_text()
+    assert "deleted file mode" in patch and ".gitignore" in patch and "noise" not in patch
+
+
+def test_the_containers_git_settings_do_not_spoil_the_patch(box, home):
+    box.run(*box.fields, "S")
+    for key, value in (("color.ui", "always"), ("diff.noprefix", "true"), ("diff.external", "false")):
+        git(box.path / "proj", "config", key, value)
+    (box.path / "proj" / "f.txt").write_text("edited\n")
+    box.run(*box.fields, "M", "K")
+    patch = (home / "proj.patch").read_text()
+    assert patch.startswith("diff --git a/f.txt b/f.txt") and "\x1b" not in patch
+
+
+def test_patch_problems_are_explained_and_keep_the_older_patch(box, home):
+    assert "There is no patch yet" in box.run(*box.fields, "K")
+    box.run(*box.fields, "S")
+    assert "Nothing has changed since" in box.run(*box.fields, "M")
+    (box.path / "proj" / "f.txt").write_text("edited\n")
+    box.run(*box.fields, "M")
+    older = (box.path / "proj.patch").read_text()
+    assert "[FAIL] Create proj.patch" in box.run(*box.fields, "3", "deadbeef", "M")
+    assert (box.path / "proj.patch").read_text() == older
+    assert sorted(p.name for p in box.path.iterdir()) == ["proj", "proj.patch", "proj_start.tar"]
+    assert not (box.path / "proj" / ".git" / "glia_patch_index").exists()
+
+
+def test_copying_a_patch_asks_before_overwriting(box, home):
+    box.run(*box.fields, "S")
+    (box.path / "proj" / "f.txt").write_text("edited\n")
+    (home / "proj.patch").write_text("mine")
+    assert "nothing was overwritten" in box.run(*box.fields, "M", "K", "n")
+    assert (home / "proj.patch").read_text() == "mine"
+    box.run(*box.fields, "K", "y")
+    assert (home / "proj.patch").read_text().startswith("diff --git")
+
+
+def test_clean_removes_the_patch_from_the_container(box, home):
+    box.run(*box.fields, "S")
+    (box.path / "proj" / "f.txt").write_text("edited\n")
+    box.run(*box.fields, "M", "K", "C", "y")
+    assert list(box.path.iterdir()) == [] and (home / "proj.patch").exists()
 
 
 def test_clean_removes_only_its_own_files_after_confirming(box, home):

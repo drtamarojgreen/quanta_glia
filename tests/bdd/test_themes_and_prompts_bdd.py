@@ -1,11 +1,9 @@
-"""BDD scenarios for color themes, for leaving prompts, and for pages that follow the terminal's width."""
+"""BDD scenarios for color themes and for leaving prompts."""
 import itertools
-import os
 import re
-import signal
 
 from bdd_support import glia, home, needs_glia
-from test_mouse_bdd import LEFT, RIGHT, open_terminal
+from test_mouse_bdd import LEFT, open_terminal
 import pytest
 
 pytestmark = needs_glia
@@ -14,63 +12,6 @@ THEMES = ["default", "high-contrast", "colorblind-safe", "light", "monochrome", 
 
 
 # ------------------------------------------------------------ leaving prompts ---
-def test_the_tenant_page_does_not_hold_on_to_the_session(open_terminal):
-    t = open_terminal()
-    t.click("t Tenant")
-    t.wait("Current tenant: default")
-    t.click("9 Diff")
-    t.wait("Side-by-Side Diff Viewer")
-    t.click("t Tenant")
-    t.wait("Current tenant: default")
-    t.send(RIGHT + "\r")                      # the keyboard can leave as well
-    t.wait("Command History Search")
-    t.click("t Tenant")
-    t.wait("Current tenant: default")
-    t.send("9\r")
-    t.wait("Side-by-Side Diff Viewer")
-
-
-def test_the_tenant_is_typed_into_its_field(open_terminal):
-    t = open_terminal()
-    t.click("t Tenant")
-    t.click("Switch to ")
-    t.wait("Enter switches")
-    t.send("acme")
-    screen = t.wait("Switch to   acme")
-    row = next(i for i, line in enumerate(screen) if "Switch to   acme" in line)
-    assert t.cursor() == (row, screen[row].index("acme") + 4)
-    t.send("\r")
-    t.wait("Current tenant: acme")
-
-
-@pytest.mark.parametrize("start", ["click", "t\r"])
-def test_the_bar_works_while_a_tenant_is_being_typed(open_terminal, start):
-    t = open_terminal()
-    if start == "click":
-        t.click("t Tenant")
-        t.click("Switch to ")
-    else:
-        t.send(start)
-    t.wait("Enter switches")
-    t.send("half")
-    t.wait("Switch to   half")
-    t.click("S Settings")
-    t.wait("System Settings")
-    t.click("t Tenant")
-    t.wait("Current tenant: default")         # an unfinished name doesn't switch
-
-
-def test_escape_or_blank_keeps_the_tenant(open_terminal, home):
-    t = open_terminal()
-    for keys in ("acme\x1b", "\r"):
-        t.send("t\r")
-        t.wait("Enter switches")
-        t.send(keys)
-        t.wait("Glia:")
-        t.wait("Current tenant: default")
-    assert "Current tenant: default" in glia(home, "status", stdin="t\n\nq\n").stdout
-
-
 @pytest.mark.parametrize("answer", ["", "md\r"])
 def test_export_prompts_can_be_left_through_the_bar(open_terminal, home, answer):
     t = open_terminal()
@@ -103,40 +44,6 @@ def test_escape_cancels_an_export(open_terminal, home):
     t.send("\r")
     t.wait("Exported view to")
     assert len(list(home.glob("glia_export_*"))) == 1
-
-
-# ---------------------------------------------------------------------- width ---
-def test_the_diff_follows_the_width_of_the_terminal(open_terminal):
-    t = open_terminal(columns=80)
-    t.click("9 Diff")
-    t.wait("Side-by-Side Diff Viewer")
-
-    def sides():
-        """Where the line numbers of the two sides are."""
-        row = next(row for row in t.screen() if "void main" in row)
-        return row.index(" 1 ") + 1, row.rindex(" 1 ") + 1
-    assert sides() == (4, 43)
-    for columns in (180, 60, 121):
-        t.resize(40, columns)
-        os.kill(t.process.pid, signal.SIGWINCH)
-        expected = (4, 4 + (columns - 4 - 2) // 2 + 2)
-        for _ in range(100):
-            if sides() == expected:
-                break
-            t.pump(0.05)
-        assert sides() == expected
-
-
-def test_the_diff_has_line_numbers_instead_of_pipes(open_terminal, home):
-    t = open_terminal(LC_ALL="C.UTF-8")
-    t.click("9 Diff")
-    screen = t.wait("Side-by-Side Diff Viewer")
-    page = screen[next(i for i, row in enumerate(screen) if "Original" in row):-5]
-    assert re.fullmatch(r" +1  - void main\(\) \{ +1  \+ int main\(\) \{ *", page[1])
-    assert re.fullmatch(r" +2  -   return; +2  \+   return 0; *", page[2])
-    assert not any(mark in row for row in page for mark in "|│┼")
-    out = glia(home, "status", stdin="9\nq\n").stdout
-    assert re.search(r"1 \x1b\[0m\x1b\[[\d;]+m - void main", out)
 
 
 # --------------------------------------------------------------------- themes ---

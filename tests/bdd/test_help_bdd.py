@@ -29,7 +29,7 @@ def test_help_lists_everything_in_the_top_bar(home):
     bar = glia(home, "status", stdin="q\n").stdout
     out = glia(home, "--help").stdout
     features = re.findall(r"m (\S: [A-Z][A-Za-z ]+?) \x1b", bar)
-    assert len(features) >= 20
+    assert len(features) == 18
     for feature in features:
         assert feature in out, feature
 
