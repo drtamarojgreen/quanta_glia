@@ -78,119 +78,6 @@
     <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
   </bypass>
 
-  <!-- src/app/glia_main.cpp -->
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="CommandFactory::registerCreator(target, [creator](){ return creator(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;AboutCommand&quot;, [](){ return std::make_unique&lt;AboutCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;AnnotateCommand&quot;, [](){ return std::make_unique&lt;AnnotateCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;AuditCommand&quot;, [](){ return std::make_unique&lt;AuditCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;AuditCommitsCommand&quot;, [](){ return std::make_unique&lt;AuditCommitsCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;AuditRepetitionCommand&quot;, [](){ return std::make_unique&lt;AuditRepetitionCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;CapabilitiesCommand&quot;, [](){ return std::make_unique&lt;CapabilitiesCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;CheckoutLatestCommand&quot;, [](){ return std::make_unique&lt;CheckoutLatestCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;CleanCommand&quot;, [](){ return std::make_unique&lt;CleanCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;CommitChangesCommand&quot;, [](){ return std::make_unique&lt;CommitChangesCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;ConfigCommand&quot;, [](){ return std::make_unique&lt;ConfigCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;DiscoverCommand&quot;, [](){ return std::make_unique&lt;DiscoverCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;GateCheckCommand&quot;, [](){ return std::make_unique&lt;GateCheckCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;GenomeCommand&quot;, [](){ return std::make_unique&lt;GenomeCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;GliaAddAllCommand&quot;, [](){ return std::make_unique&lt;GliaAddAllCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;GliaAddCommand&quot;, [](){ return std::make_unique&lt;GliaAddCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;GliaInitCommand&quot;, [](){ return std::make_unique&lt;GliaInitCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;HarvestCommand&quot;, [](){ return std::make_unique&lt;HarvestCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;InitCommand&quot;, [](){ return std::make_unique&lt;InitCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;PruneCommand&quot;, [](){ return std::make_unique&lt;PruneCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;PruneCurrentCommand&quot;, [](){ return std::make_unique&lt;PruneCurrentCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;QtlCommand&quot;, [](){ return std::make_unique&lt;QtlCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;QuickCommitCommand&quot;, [](){ return std::make_unique&lt;QuickCommitCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;RemoveBinariesCommand&quot;, [](){ return std::make_unique&lt;RemoveBinariesCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;ReportCommand&quot;, [](){ return std::make_unique&lt;ReportCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;RestrictionsCommand&quot;, [](){ return std::make_unique&lt;RestrictionsCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;ReviewCommand&quot;, [](){ return std::make_unique&lt;ReviewCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;ScoreCommand&quot;, [](){ return std::make_unique&lt;ScoreCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;StatusCommand&quot;, [](){ return std::make_unique&lt;StatusCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;TaskboxCommand&quot;, [](){ return std::make_unique&lt;TaskboxCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;UpdateRepoCommand&quot;, [](){ return std::make_unique&lt;UpdateRepoCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;VerifyStructureCommand&quot;, [](){ return std::make_unique&lt;VerifyStructureCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;WasteScanCommand&quot;, [](){ return std::make_unique&lt;WasteScanCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;WorkflowCommand&quot;, [](){ return std::make_unique&lt;WorkflowCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;WorkspaceMeshCommand&quot;, [](){ return std::make_unique&lt;WorkspaceMeshCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;WorkspaceStatusCommand&quot;, [](){ return std::make_unique&lt;WorkspaceStatusCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/app/glia_main.cpp" contains="reg(&quot;WorkspaceSyncCommand&quot;, [](){ return std::make_unique&lt;WorkspaceSyncCommand&gt;(); });">
-    <reason>Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command.</reason>
-  </bypass>
-
   <!-- src/app/glia_qtl_cmd.cpp -->
   <bypass rule="Meaningless Assertion" file="src/app/glia_qtl_cmd.cpp" contains="{&quot;assert(true)&quot;, std::regex(&quot;assert\\s*\\(\\s*(true|1|!false|!!true)\\s*\\)&quot;)},">
     <reason>Detector definition: this line is the pattern text glia searches for, or describes it.</reason>
@@ -592,14 +479,6 @@
   </bypass>
   <bypass rule="Magic Prototype Placeholder" file="tests/sdd/cards/QuantaGliaClass.cpp" contains="{ std::ofstream f(fs::path(src_repo) / &quot;a.txt&quot;); f &lt;&lt; &quot;test&quot;; }">
     <reason>Test or sample data, where the literal value doesn't matter.</reason>
-  </bypass>
-
-  <!-- tests/sdd/cards/TuiAdvancedClass.cpp -->
-  <bypass rule="Raw Pointer Management" file="tests/sdd/cards/TuiAdvancedClass.cpp" contains="// We verify implementation by exercising logic that relies on the new modules">
-    <reason>Ordinary English: the word is prose or a string, not a `new` or `delete` expression.</reason>
-  </bypass>
-  <bypass rule="Raw Pointer Management" file="tests/sdd/cards/TuiAdvancedClass.cpp" contains="// and links against the new modular TUI files (tui_core, tui_widgets, etc.)">
-    <reason>Ordinary English: the word is prose or a string, not a `new` or `delete` expression.</reason>
   </bypass>
 
   <!-- tests/sdd/cards/WasteClass.cpp -->

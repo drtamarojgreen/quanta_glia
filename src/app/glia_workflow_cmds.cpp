@@ -1,5 +1,6 @@
 #include "glia_workflow_cmds.h"
 #include "../util/fs_utils.h"
+#include "../util/repo_archive.h"
 #include "../util/shell_utils.h"
 #include <algorithm>
 #include <cctype>
@@ -981,6 +982,14 @@ CommandResult WorkflowCommand::execute(const std::vector<std::string>& args) {
                  "  glia workflow archive              Archive the workflow now\n"
                  "  glia workflow templates            List the repository task-list templates\n"
                  "\n"
+                 "Repositories from a container:\n"
+                 "  glia workflow extract ARCHIVE [DIR]\n"
+                 "      Extract a repository archive, such as REPO_end.tar, into DIR (default: here).\n"
+                 "      Its hooks and git settings other than origin are left out.\n"
+                 "  glia workflow ssh [DIR] [URL]\n"
+                 "      Make the repository in DIR (default: here) use SSH, with origin set to the\n"
+                 "      SSH form of URL (default: the origin it has).\n"
+                 "\n"
                  "Repository task lists:\n"
                  "  glia workflow --repo URL [--commit SHA] [--template NAME] [ACTION ...]\n"
                  "      Clone URL into workspace/<name> (reused if present) and create\n"
@@ -1010,6 +1019,30 @@ CommandResult WorkflowCommand::execute(const std::vector<std::string>& args) {
         }
         out() << "Add or override templates in " << GliaPaths::templateDir() << "/<name>.conf\n";
         return {ExitCode::Success, ""};
+    }
+
+    if (sub == "extract") {
+        if (args.size() < 3 || args.size() > 4) return {ExitCode::UsageError, "Use: glia workflow extract ARCHIVE [DIR]"};
+        fs::path extracted;
+        const std::string problem = glia::util::extractArchive(args[2], args.size() > 3 ? args[3] : ".", extracted);
+        if (!problem.empty()) return {ExitCode::FilesystemError, problem};
+        const std::string path = extracted.lexically_normal().string();
+        std::vector<std::string> hints;
+        if (fs::exists(extracted / ".git")) hints.push_back("To push over SSH, run: glia workflow ssh " + path);
+        return {ExitCode::Success, "Extracted to " + path, "", hints};
+    }
+
+    if (sub == "ssh") {
+        if (args.size() > 4) return {ExitCode::UsageError, "Use: glia workflow ssh [DIR] [URL]"};
+        std::string directory = args.size() > 2 ? args[2] : ".";
+        std::string url = args.size() > 3 ? args[3] : "";
+        if (args.size() == 3 && !fs::is_directory(directory) && directory.find(':') != std::string::npos) {
+            url = directory;
+            directory = ".";
+        }
+        const std::string problem = glia::util::useSshOrigin(directory, url);
+        if (!problem.empty()) return {ExitCode::UsageError, problem};
+        return {ExitCode::Success, "origin is now " + url};
     }
 
     WorkflowConfig cfg = WorkflowConfig::resolve(workflowMeta(m_registry, m_meta));
@@ -1223,7 +1256,7 @@ CommandResult WorkflowCommand::execute(const std::vector<std::string>& args) {
     }
 
     return {ExitCode::UsageError, "Unknown workflow action: " + args[1], "",
-            {"Use: glia workflow [status|edit|delete|add|update|archive|templates|help]"}};
+            {"Use: glia workflow [status|edit|delete|add|update|archive|templates|extract|ssh|help]"}};
 }
 
 // ============================================================== taskbox ===

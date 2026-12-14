@@ -75,21 +75,15 @@ std::string lookupKey(const std::string& relPath) {
 
 bool hasVersionedSharedLibSuffix(const std::string& loweredFileName) {
     size_t pos = loweredFileName.find(".so.");
-    if (pos == std::string::npos) {
-        return false;
-    }
+    if (pos == std::string::npos) return false;
     size_t idx = pos + 4;
-    if (idx >= loweredFileName.size()) {
-        return false;
-    }
+    if (idx >= loweredFileName.size()) return false;
     bool sawDigit = false;
     while (idx < loweredFileName.size()) {
         char ch = loweredFileName[idx];
-        if (std::isdigit(static_cast<unsigned char>(ch))) {
-            sawDigit = true;
-        } else if (ch != '.') {
-            return false;
-        }
+        const bool digit = std::isdigit(static_cast<unsigned char>(ch)) != 0;
+        if (!digit && ch != '.') return false;
+        sawDigit = sawDigit || digit;
         ++idx;
     }
     return sawDigit;
@@ -101,9 +95,7 @@ bool matchBytes4(const std::array<unsigned char, 64>& buf,
                  unsigned char b1,
                  unsigned char b2,
                  unsigned char b3) {
-    if (count < 4) {
-        return false;
-    }
+    if (count < 4) return false;
     bool ok = (buf[0] == b0 && buf[1] == b1 && buf[2] == b2 && buf[3] == b3);
     return ok;
 }
@@ -149,9 +141,7 @@ std::unordered_map<std::string, std::string> queryTrackedFiles(const fs::path& r
     std::string cmd = "git -C " + glia::util::shellQuote(repoRoot.string()) +
                       " ls-files -z" + stderrRedirect();
     auto res = glia::util::exec(cmd.c_str());
-    if (res.exitCode != 0) {
-        return tracked;
-    }
+    if (res.exitCode != 0) return tracked;
     for (const auto& entry : splitNulSeparated(res.output)) {
         if (!entry.empty()) {
             tracked[lookupKey(entry)] = entry;
@@ -286,9 +276,7 @@ std::string BinaryDetector::classifyMagicBytes(const fs::path& filePath) {
 std::string BinaryDetector::classifyFile(const fs::path& filePath,
                                          const std::vector<std::string>& extensions) {
     std::string extReason = classifyExtension(filePath, extensions);
-    if (!extReason.empty()) {
-        return extReason;
-    }
+    if (!extReason.empty()) return extReason;
     std::string magicReason = classifyMagicBytes(filePath);
     return magicReason;
 }
@@ -297,24 +285,18 @@ RemoveBinariesCommand::RemoveBinariesCommand(std::istream* inStream, std::ostrea
     : m_in(inStream), m_out(outStream) {}
 
 std::istream& RemoveBinariesCommand::inputStream() const {
-    if (m_in != nullptr) {
-        return *m_in;
-    }
+    if (m_in != nullptr) return *m_in;
     return std::cin;
 }
 
 std::ostream& RemoveBinariesCommand::outputStream() const {
-    if (m_out != nullptr) {
-        return *m_out;
-    }
+    if (m_out != nullptr) return *m_out;
     return std::cout;
 }
 
 std::vector<std::string> RemoveBinariesCommand::configuredExtensions() const {
     auto it = m_meta.lists.find("extensions");
-    if (it != m_meta.lists.end() && !it->second.empty()) {
-        return it->second;
-    }
+    if (it != m_meta.lists.end() && !it->second.empty()) return it->second;
     std::vector<std::string> standard = BinaryDetector::standardExtensions();
     return standard;
 }
@@ -324,13 +306,9 @@ bool RemoveBinariesCommand::resolveGitRepoRoot(const fs::path& targetDir,
     std::string cmd = "git -C " + glia::util::shellQuote(targetDir.string()) +
                       " rev-parse --show-toplevel" + stderrRedirect();
     auto res = glia::util::exec(cmd.c_str());
-    if (res.exitCode != 0) {
-        return false;
-    }
+    if (res.exitCode != 0) return false;
     std::string rootText = trimWhitespace(res.output);
-    if (rootText.empty()) {
-        return false;
-    }
+    if (rootText.empty()) return false;
     std::error_code ec;
     fs::path canonicalRoot = fs::weakly_canonical(fs::path(rootText), ec);
     if (ec) {

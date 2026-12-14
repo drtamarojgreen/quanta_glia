@@ -23,6 +23,27 @@ namespace glia::util {
         return std::string(start, end + 1);
     }
 
+    inline bool startsWith(const std::string& text, const std::string& prefix) {
+        if (text.size() < prefix.size()) return false;
+        return std::equal(prefix.begin(), prefix.end(), text.begin());
+    }
+
+    inline std::string toLower(std::string text) {
+        for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return text;
+    }
+
+    // Text from a container or a repository is drawn on this terminal, so it can't carry
+    // escape sequences.
+    inline std::string printable(const std::string& text) {
+        std::string out;
+        for (unsigned char c : text) {
+            if (c == '\t') out += ' ';
+            else if (c >= 0x20 && c != 0x7f) out += static_cast<char>(c);
+        }
+        return out;
+    }
+
     inline std::vector<Violation> findViolations(const std::string& name, const std::string& content, const std::regex& regex) {
         std::vector<Violation> violations;
         if (name.find("Catch") != std::string::npos) {

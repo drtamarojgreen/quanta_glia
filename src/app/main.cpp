@@ -9,6 +9,7 @@
 #include <string>
 #include "command.h"
 #include "lifecycle.h"
+#include "help.h"
 #include "about.h"
 #include "init.h"
 #include "capabilities.h"
@@ -51,16 +52,11 @@ int main(int argc, char** argv) {
     auto startTime = std::chrono::steady_clock::now();
     auto* cmd = registry.getCommand(cmdName);
     glia::core::CommandResult result;
-    if (cmd) {
+    if (const auto topic = glia::app::helpTopic(parser)) {
+        result = glia::app::showHelp(registry, "sorrel", *topic);
+    } else if (cmd) {
         cmd->setOptions(parser.getOptions());
         result = cmd->execute(pos);
-    } else if (cmdName == "help") {
-        std::cout << "Available commands:\n";
-        for (const auto& name : registry.listCommands()) {
-            auto* c = registry.getCommand(name);
-            std::cout << "  " << name << "\t" << c->description() << "\n";
-        }
-        result = {glia::core::ExitCode::Success, "Help displayed"};
     } else {
         result = {glia::core::ExitCode::UsageError, "Unknown command: " + cmdName};
     }

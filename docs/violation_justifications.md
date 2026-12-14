@@ -1,6 +1,6 @@
 # Violation Justifications
 
-Every violation `glia score` reports on this tree, with a verdict for each. It covers 276 hits. `data/rules.xml` is unchanged. To reproduce the count, run `glia score` from the repository root on a clean tree.
+Every violation `glia score` reports on this tree, with a verdict for each. It covers 236 hits. To reproduce the count, run `glia score` from the repository root on a clean tree.
 
 Justified hits are bypassed for this repository in `data/bypass.xml`, so they no longer count towards the score. Anything not justified still counts.
 
@@ -12,16 +12,16 @@ A hit counts once for each occurrence and each rule list that has the rule, so t
 |---|---|---|
 | Not justified | 0 | The rule found a real problem. Fix the code |
 | Partly justified | 0 | The code is needed, but could be better |
-| Justified | 276 | The code is correct as written. The rule matched something it wasn't meant to |
+| Justified | 236 | The code is correct as written. The rule matched something it wasn't meant to |
 
 ## By rule
 
 | Rule | Hits | Not justified | Partly | Justified |
 |---|---:|---:|---:|---:|
-| One-line return | 137 | 0 | 0 | 137 |
+| One-line return | 101 | 0 | 0 | 101 |
 | Meaningless Assertion | 42 | 0 | 0 | 42 |
 | TODO/FIXME | 36 | 0 | 0 | 36 |
-| Raw Pointer Management | 24 | 0 | 0 | 24 |
+| Raw Pointer Management | 20 | 0 | 0 | 20 |
 | Boilerplate words | 13 | 0 | 0 | 13 |
 | Magic Prototype Placeholder | 11 | 0 | 0 | 11 |
 | AI phrases | 5 | 0 | 0 | 5 |
@@ -44,10 +44,10 @@ None.
 |---|---:|
 | Test data: this scenario checks that the detectors find this pattern, so the text has to be here. | 82 |
 | Normal code: a small accessor or helper with a real caller, and no logic to add. | 48 |
-| Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command. | 37 |
+| Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command. | 1 |
 | Required: a command's name and description, which the `Command` interface needs. | 30 |
 | Detector definition: this line is the pattern text glia searches for, or describes it. | 21 |
-| Ordinary English: the word is prose or a string, not a `new` or `delete` expression. | 20 |
+| Ordinary English: the word is prose or a string, not a `new` or `delete` expression. | 16 |
 | Test code: a helper or a small program used as test input. | 12 |
 | Normal code: a branch that returns a real result. The rule matched the `{ return ...; }` block, not a stub. | 10 |
 | Test or sample data, where the literal value doesn't matter. | 6 |
@@ -80,42 +80,6 @@ None.
 | `src/app/glia_git_cmds.cpp:14` | waste-scan | One-line return | `int run(const std::string& cmd) {` | Normal code |
 | `src/app/glia_git_cmds.cpp:29` | waste-scan | One-line return | `std::vector<std::string> modifiedFiles() {` | Normal code |
 | `src/app/glia_git_cmds.cpp:49` | waste-scan | One-line return | `int commitWithMessage(const std::string& message) {` | Normal code |
-| `src/app/glia_main.cpp:43` | waste-scan | One-line return | `CommandFactory::registerCreator(target, [creator](){ return creator(); });` | Required |
-| `src/app/glia_main.cpp:46` | waste-scan | One-line return | `reg("CheckoutLatestCommand", [](){ return std::make_unique<CheckoutLatestCommand>(); });` | Required |
-| `src/app/glia_main.cpp:47` | waste-scan | One-line return | `reg("CommitChangesCommand", [](){ return std::make_unique<CommitChangesCommand>(); });` | Required |
-| `src/app/glia_main.cpp:48` | waste-scan | One-line return | `reg("UpdateRepoCommand", [](){ return std::make_unique<UpdateRepoCommand>(); });` | Required |
-| `src/app/glia_main.cpp:49` | waste-scan | One-line return | `reg("QuickCommitCommand", [](){ return std::make_unique<QuickCommitCommand>(); });` | Required |
-| `src/app/glia_main.cpp:50` | waste-scan | One-line return | `reg("GliaAddCommand", [](){ return std::make_unique<GliaAddCommand>(); });` | Required |
-| `src/app/glia_main.cpp:51` | waste-scan | One-line return | `reg("GliaAddAllCommand", [](){ return std::make_unique<GliaAddAllCommand>(); });` | Required |
-| `src/app/glia_main.cpp:52` | waste-scan | One-line return | `reg("WorkspaceStatusCommand", [](){ return std::make_unique<WorkspaceStatusCommand>(); });` | Required |
-| `src/app/glia_main.cpp:53` | waste-scan | One-line return | `reg("WorkspaceSyncCommand", [](){ return std::make_unique<WorkspaceSyncCommand>(); });` | Required |
-| `src/app/glia_main.cpp:54` | waste-scan | One-line return | `reg("WorkspaceMeshCommand", [](){ return std::make_unique<WorkspaceMeshCommand>(); });` | Required |
-| `src/app/glia_main.cpp:55` | waste-scan | One-line return | `reg("WasteScanCommand", [](){ return std::make_unique<WasteScanCommand>(); });` | Required |
-| `src/app/glia_main.cpp:56` | waste-scan | One-line return | `reg("VerifyStructureCommand", [](){ return std::make_unique<VerifyStructureCommand>(); });` | Required |
-| `src/app/glia_main.cpp:57` | waste-scan | One-line return | `reg("AuditRepetitionCommand", [](){ return std::make_unique<AuditRepetitionCommand>(); });` | Required |
-| `src/app/glia_main.cpp:58` | waste-scan | One-line return | `reg("AuditCommitsCommand", [](){ return std::make_unique<AuditCommitsCommand>(); });` | Required |
-| `src/app/glia_main.cpp:59` | waste-scan | One-line return | `reg("HarvestCommand", [](){ return std::make_unique<HarvestCommand>(); });` | Required |
-| `src/app/glia_main.cpp:60` | waste-scan | One-line return | `reg("ReportCommand", [](){ return std::make_unique<ReportCommand>(); });` | Required |
-| `src/app/glia_main.cpp:61` | waste-scan | One-line return | `reg("StatusCommand", [](){ return std::make_unique<StatusCommand>(); });` | Required |
-| `src/app/glia_main.cpp:62` | waste-scan | One-line return | `reg("AuditCommand", [](){ return std::make_unique<AuditCommand>(); });` | Required |
-| `src/app/glia_main.cpp:63` | waste-scan | One-line return | `reg("PruneCommand", [](){ return std::make_unique<PruneCommand>(); });` | Required |
-| `src/app/glia_main.cpp:64` | waste-scan | One-line return | `reg("PruneCurrentCommand", [](){ return std::make_unique<PruneCurrentCommand>(); });` | Required |
-| `src/app/glia_main.cpp:65` | waste-scan | One-line return | `reg("GliaInitCommand", [](){ return std::make_unique<GliaInitCommand>(); });` | Required |
-| `src/app/glia_main.cpp:66` | waste-scan | One-line return | `reg("ConfigCommand", [](){ return std::make_unique<ConfigCommand>(); });` | Required |
-| `src/app/glia_main.cpp:67` | waste-scan | One-line return | `reg("AnnotateCommand", [](){ return std::make_unique<AnnotateCommand>(); });` | Required |
-| `src/app/glia_main.cpp:68` | waste-scan | One-line return | `reg("AboutCommand", [](){ return std::make_unique<AboutCommand>(); });` | Required |
-| `src/app/glia_main.cpp:69` | waste-scan | One-line return | `reg("InitCommand", [](){ return std::make_unique<InitCommand>(); });` | Required |
-| `src/app/glia_main.cpp:70` | waste-scan | One-line return | `reg("CapabilitiesCommand", [](){ return std::make_unique<CapabilitiesCommand>(); });` | Required |
-| `src/app/glia_main.cpp:71` | waste-scan | One-line return | `reg("GenomeCommand", [](){ return std::make_unique<GenomeCommand>(); });` | Required |
-| `src/app/glia_main.cpp:72` | waste-scan | One-line return | `reg("DiscoverCommand", [](){ return std::make_unique<DiscoverCommand>(); });` | Required |
-| `src/app/glia_main.cpp:73` | waste-scan | One-line return | `reg("GateCheckCommand", [](){ return std::make_unique<GateCheckCommand>(); });` | Required |
-| `src/app/glia_main.cpp:74` | waste-scan | One-line return | `reg("RestrictionsCommand", [](){ return std::make_unique<RestrictionsCommand>(); });` | Required |
-| `src/app/glia_main.cpp:75` | waste-scan | One-line return | `reg("ScoreCommand", [](){ return std::make_unique<ScoreCommand>(); });` | Required |
-| `src/app/glia_main.cpp:76` | waste-scan | One-line return | `reg("QtlCommand", [](){ return std::make_unique<QtlCommand>(); });` | Required |
-| `src/app/glia_main.cpp:77` | waste-scan | One-line return | `reg("WorkflowCommand", [](){ return std::make_unique<WorkflowCommand>(); });` | Required |
-| `src/app/glia_main.cpp:78` | waste-scan | One-line return | `reg("TaskboxCommand", [](){ return std::make_unique<TaskboxCommand>(); });` | Required |
-| `src/app/glia_main.cpp:79` | waste-scan | One-line return | `reg("ReviewCommand", [](){ return std::make_unique<ReviewCommand>(); });` | Required |
-| `src/app/glia_main.cpp:80` | waste-scan | One-line return | `reg("CleanCommand", [](){ return std::make_unique<CleanCommand>(); });` | Required |
 | `src/app/glia_qtl_cmd.cpp:48` | waste-scan | One-line return | `} else {` | Normal code |
 | `src/app/glia_qtl_cmd.cpp:95` | waste-scan | TODO/FIXME | `{"TODO comments", std::regex("TODO\|FIXME")},` | Detector definition |
 | `src/app/glia_qtl_cmd.cpp:95` | waste-scan | TODO/FIXME | `{"TODO comments", std::regex("TODO\|FIXME")},` | Detector definition |
@@ -317,10 +281,6 @@ None.
 | `tests/sdd/cards/DynamicCommandClass.cpp:12` | waste-scan | One-line return | `glia::app::CommandFactory::registerCreator("AboutCommand", []() -> std::unique_ptr<glia::a` | Required |
 | `tests/sdd/cards/QuantaGliaClass.cpp:55` | verify-structure | Magic Prototype Placeholder | `readme << "test";` | Test or sample data, where the literal value doesn't matter. |
 | `tests/sdd/cards/QuantaGliaClass.cpp:153` | verify-structure | Magic Prototype Placeholder | `{ std::ofstream f(fs::path(src_repo) / "a.txt"); f << "test"; }` | Test or sample data, where the literal value doesn't matter. |
-| `tests/sdd/cards/TuiAdvancedClass.cpp:12` | restrictions | Raw Pointer Management | `// We verify implementation by exercising logic that relies on the new modules` | Ordinary English |
-| `tests/sdd/cards/TuiAdvancedClass.cpp:12` | verify-structure | Raw Pointer Management | `// We verify implementation by exercising logic that relies on the new modules` | Ordinary English |
-| `tests/sdd/cards/TuiAdvancedClass.cpp:30` | restrictions | Raw Pointer Management | `// and links against the new modular TUI files (tui_core, tui_widgets, etc.)` | Ordinary English |
-| `tests/sdd/cards/TuiAdvancedClass.cpp:30` | verify-structure | Raw Pointer Management | `// and links against the new modular TUI files (tui_core, tui_widgets, etc.)` | Ordinary English |
 | `tests/sdd/cards/WasteClass.cpp:14` | waste-scan | Elided code | `f << "    try { /* ... */ } cat" "ch(...) {}\n";` | Test data |
 | `tests/sdd/cards/WorkflowClass.cpp:18` | verify-structure | Magic Prototype Placeholder | `std::ofstream f(testRepo / "README.md"); f << "test"; f.close();` | Test or sample data, where the literal value doesn't matter. |
 | `tests/sdd/cards/WorkflowCommandsClass.cpp:20` | waste-scan | One-line return | `int code(const glia::core::CommandResult& r) { return static_cast<int>(r.code); }` | Test code |

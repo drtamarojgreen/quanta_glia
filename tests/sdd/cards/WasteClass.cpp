@@ -24,5 +24,13 @@ void waste_verification() {
     auto res2 = verifyCmd.execute({"verify-structure"});
     std::cout << "verify_structure_code = " << static_cast<int>(res2.code) << std::endl;
 
+    glia::app::AuditRepetitionCommand repetitionCmd;
+    auto res3 = repetitionCmd.execute({"audit-repetition"});
+    std::cout << "audit_repetition_code = " << static_cast<int>(res3.code) << std::endl;
+
+    glia::app::AuditCommitsCommand commitsCmd;
+    auto res4 = commitsCmd.execute({"audit-commits"});
+    std::cout << "audit_commits_code = " << static_cast<int>(res4.code) << std::endl;
+
     fs::remove(testFile);
 }

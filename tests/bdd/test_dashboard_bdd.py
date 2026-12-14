@@ -132,7 +132,7 @@ def test_pane_width_is_saved_and_has_a_minimum(home):
 
 
 def test_themes_cycle_and_persist(home):
-    out = dashboard(home, "T", "T", "T")
+    out = dashboard(home, *["T"] * 7)
     assert "Theme switched to high-contrast" in out
     assert "Theme switched to colorblind-safe" in out
     assert "Theme switched to default" in out

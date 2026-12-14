@@ -19,7 +19,7 @@ This is the reference for every `glia` command, plus the other binaries, scripts
 
 ```bash
 glia <command> [arguments]
-glia help                     # list every command
+glia --help                   # usage, every command, and the dashboard's keys
 glia                          # same as glia status: opens the dashboard
 ```
 
@@ -84,6 +84,8 @@ Tasks are referenced by stage alias and position, so `dev2` is the second develo
 | `glia workflow update dev1 "*"` | Set a task's status to `*` or `-`. Omit the sign to toggle it |
 | `glia workflow archive` | Archive the list to `~/.glia/archive/YYYY-MM-DD-N/` and start a fresh one |
 | `glia workflow templates` | List the [repository templates](#templates) |
+| `glia workflow extract ARCHIVE [DIR]` | Extract a repository archive, such as `REPO_end.tar` from the [container workspace](#container-workspace), into `DIR` or the current directory. It never overwrites. Its hooks and its git settings other than origin are left out, because they could run commands. Submodules keep theirs |
+| `glia workflow ssh [DIR] [URL]` | Make the repository in `DIR` or the current directory use SSH: set origin to the SSH form of `URL`, or of the origin it has. `https://host/org/repo.git` becomes `git@host:org/repo.git` |
 | `glia workflow help` | Show usage |
 
 Quote `*` so the shell doesn't expand it.
@@ -261,7 +263,8 @@ Locations come from `config.yaml`.
 | Command | What it does |
 |---------|--------------|
 | `glia status` | Open the [interactive dashboard](#dashboard). With any extra argument, print a short status table instead |
-| `glia help` | List every command |
+| `glia --help` | Show usage, every command, and the dashboard's keys and features (also `-h`, `help`) |
+| `glia COMMAND --help` | Show a command's arguments, without running it (also `glia help COMMAND`) |
 | `glia about` | Print the application name and version |
 | `glia setup-path` | Append the build directory to `PATH` in `~/.bashrc`. **Each run adds another line** |
 | `glia git-version` | Print the git version |
@@ -271,7 +274,19 @@ Locations come from `config.yaml`.
 
 ### Dashboard
 
-`glia` or `glia status` opens the dashboard. It exits on `Q` or at the end of input.
+`glia` or `glia status` opens the dashboard. It exits on `Q`, after asking in a terminal, or at the end of input.
+
+In a terminal, the navigation bar stays at the top and help for the highlighted item or the field being edited stays at the bottom. The page between them scrolls.
+
+| Input | What it does |
+|-------|--------------|
+| Click | Open a feature in the top bar, edit a field, press a button, or run a command in a list |
+| `Left` `Right` | Highlight a feature in the top bar. `Enter` opens it |
+| `Tab` `Shift-Tab` | Highlight a field, button or command on the page. `Enter` uses it |
+| Wheel, `Up` `Down`, `PgUp` `PgDn` | Scroll the page |
+| `Esc` | Cancel a prompt or an edit, or clear what is typed. The top bar also works during a prompt, and cancels it |
+
+The keys below also work: type one and press `Enter`. To select text with the mouse, most terminals need `Shift` held down. On Windows, or when input or output isn't a terminal, glia prints each page whole and reads typed lines, without the mouse or the highlight.
 
 | Key | What it does |
 |-----|--------------|
@@ -281,14 +296,71 @@ Locations come from `config.yaml`.
 | Any command name | Run that command, after confirming. Commands take no arguments here |
 | `u` `r` | Undo or redo navigation |
 | `y` `p` | Remember the current view, and return to it |
-| `T` | Cycle the theme |
+| `T` | Change to the next [theme](#themes) |
 | `B` `E` | Bookmark the view, or export the session to a file |
 | `x` `g` `G` `+` `-` `D` | Select a row, jump to top or bottom, resize the pane, toggle dense mode |
+| `C` | Open the [container workspace](#container-workspace) |
 | `V` | Vim mode: `1`-`5` switch views, `:` opens the palette, `i` or `q` leaves |
 | `L` | Lock the session until the PIN is entered (default `1234`) |
 | `N` `H` `M` | Notifications, cheat sheet, list the keys pressed this session |
 
 The health figure is the real `glia score` result, measured when the dashboard opens and after a command runs from it, or `n/a` without the `score` command. Some views show placeholder data: Diff, the Plugins marketplace and the User profile aren't connected to anything real yet.
+
+#### Themes
+
+`T` changes to the next theme. Settings (`S`) shows a sample of each: click one, or type `theme:NAME`. The choice is remembered in the directory's `state.json`.
+
+| Theme | Colors |
+|-------|--------|
+| `default` | Soft blue on slate |
+| `high-contrast` | White and yellow on black |
+| `colorblind-safe` | The Okabe-Ito palette on gray |
+| `light` | Blue on white |
+| `monochrome` | No colors, only bold, underline and reverse |
+| `ocean` | Aqua on deep teal gray |
+| `sunset` | Gold and violet on charcoal |
+
+No theme uses green against red. Except in `monochrome`, success, warning and error are chosen to stay distinct with red-green color blindness. The themes use the 256-color palette, so pick `monochrome` in a terminal without it.
+
+### Container workspace
+
+Press `C` in the dashboard to edit a repository inside a running Docker container. glia runs on the host and needs the `docker` command there. The container needs `sh`, `git`, `tar` and `find`. The fields and buttons are on the left, and the progress is on the right.
+
+| Key | What it does |
+|-----|--------------|
+| `1` `2` `3` | Enter the container ID, repository URL and commit hash |
+| `S` | Setup: in the container's home directory, clone the repository, check out the commit, create `REPO_start.tar`, and copy it to the host |
+| `A` | Archive: create `REPO_end.tar` from the repository as it is now, and copy it to the host |
+| `C` | Clean: after confirming, remove the repository and both archives from the container. This covers the repository in the URL field and any others set up in that container this session. Copies on the host stay |
+| `U` | Push Changes: commit the changes in `REPO_end.tar` on `main` and push them to origin, after [choosing the files](#push-changes) |
+| `W` | Save config: write the fields to `glia_container.yaml` |
+| `R1` to `R4` | Revert: put back a field's value from `glia_container.yaml`. The `[Revert]` button appears when the value differs |
+| `4` `P` | Enter a path in the container, and copy it to the host. A relative path starts at the home directory. For a directory, every file in it and its subdirectories is listed and copied one by one, keeping the layout. Empty subdirectories are skipped |
+| `Q` | Go back to the dashboard |
+
+Files are copied to the directory glia was started in. glia asks before overwriting anything there. An action stops at the first step that fails and shows its output. Both panels follow the width of the terminal. In a UTF-8 locale (`LC_ALL`, `LC_CTYPE` or `LANG`) the panels have a background and a shaded edge. Otherwise they have plain borders. Without a terminal, `+` and `-` in the dashboard set it.
+
+In a terminal, text is typed into the field itself:
+
+- Click a field to edit it. If it still has its value from the configuration, the click clears it.
+- Typing on a field highlighted with `Tab` replaces its value. `Enter` edits it instead.
+- `Left`, `Right`, `Home`, `End`, `Delete` and `Ctrl-U` (erase all) work while editing.
+- `Enter` accepts the text and moves on. `Tab`, or a click somewhere else, also accepts it. `Esc` puts the old value back.
+
+#### Push Changes
+
+Pushing is done on the host, with its SSH keys and git identity. The container doesn't need either.
+
+1. Press `A` to archive the repository as it is now. Without a `REPO_end.tar` on the host, `U` does this itself. With one, it is used as it is, so archive again after more edits.
+2. Press `U`. glia extracts the archive into a temporary directory, changes the repository URL to its SSH form, and fetches origin. It then lists the files that differ from the commit in the commit hash field, leaving out what `main` already has.
+3. In the dialog, files marked `[x]` are included. `x`, `Space`, `Enter` or a click turns one on or off, `a` turns all of them on or off, and `m` edits the commit message.
+4. `y` commits and pushes. `n` or `Esc` goes back, and nothing is committed or pushed.
+
+The files become one commit on top of `main` as it is on origin. If `main` has newer commits, the dialog says so. If the changes conflict with them, nothing is pushed. glia never force-pushes. ssh can't ask for a passphrase or about an unknown host here, so use an SSH agent and connect to the host once from a shell first.
+
+A container's repository isn't trusted on the host: its hooks, git settings and branches aren't used.
+
+If `glia_container.yaml` is in the directory glia is started in, it is loaded on start. It has the settings `container_id`, `repository_url`, `commit_hash` and `copy_path`. Only its owner can read it, but a password or token in the URL is saved as plain text, so don't commit a file that has one.
 
 ## Other binaries
 
@@ -299,7 +371,7 @@ Build these with `make`.
 | `sorrel` | Same usage as `glia`, with a smaller set of commands: `about`, `init`, `capabilities`, `harvest`, `prune`, `report`, `status`, `annotate`, `audit`, `config`, `workflow`, `taskbox`, `review`, `clean` |
 | `visionlint` | `./visionlint <log-file\|-> <source-dir>`. Use `-` to read the log from stdin |
 | `VisionLintTest` | Run the VisionLint tests |
-| `sorrel_test` | Run the SDD cards. Use `./sorrel_test < /dev/null`, because one card waits for input otherwise |
+| `sorrel_test` | Run the SDD cards and check their measurements against `tests/sdd/facts`. Exits 1 if a fact doesn't hold or nothing measures it, and lists them. Run it from the root of the repository with `./sorrel_test < /dev/null`, because one card waits for input otherwise. `sorrel_test CARD` checks one card. `tests/sdd/run_sdd_suite.sh` builds it first |
 | `test_workflow`, `test_core_modules`, `test_qtl`, `test_rules`, `test_tui_core`, `test_tui_utils` | Run the matching unit tests |
 
 ## Scripts

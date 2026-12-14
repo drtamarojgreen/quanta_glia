@@ -63,3 +63,7 @@
 - Artifacts: src/app/glia_git_cmds.cpp, src/app/glia_git_cmds.h, data/rules.xml, tests/sdd/cards/WorkflowClass.cpp, tests/sdd/facts/glia_audit.facts
 - Measurement: workflow_add_code = 0, workflow_add_all_code = 0
 - Observation: glia_interactive_add_sip = 1
+
+- Artifacts: tests/sdd/cards/GliaAppClass.cpp, tests/sdd/cards/TuiAdvancedClass.cpp, tests/sdd/cards/QtlClass.cpp, tests/sdd/cpp/util/fact_utils.h, tests/sdd/facts/glia_audit.facts, data/bypass.xml
+- Measurement: sdd_facts_mismatched = 0, total_restrictions_violations = 0, bypass_entries = 142
+- Observation: glia_fact_enforcement_sip = 1

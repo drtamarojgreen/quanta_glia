@@ -14,3 +14,4 @@
 - glia_tui_tabs_sip: Implement tab-based navigation for Dashboard and Workspace views.
 - glia_tui_theme_system_sip: Implement theme switching system (Default, High-Contrast) with state persistence.
 - glia_tui_help_breadcrumbs_sip: Implement contextual help pane and breadcrumb navigation.
+- glia_fact_enforcement_sip: Check every SDD measurement against its fact, and fail the suite when one does not hold.

@@ -15,6 +15,9 @@ void workflow_verification() {
 
     // Initialize a dummy git repo
     std::system(("git init " + testRepo.string() + " > /dev/null 2>&1").c_str());
+    // The commits below measure glia, not whether this machine has a git identity.
+    std::system(("git -C " + testRepo.string() + " config user.name sdd").c_str());
+    std::system(("git -C " + testRepo.string() + " config user.email sdd@example.com").c_str());
     std::ofstream f(testRepo / "README.md"); f << "test"; f.close();
     std::system(("cd " + testRepo.string() + " && git add . && git commit -m 'Initial' > /dev/null 2>&1").c_str());
 

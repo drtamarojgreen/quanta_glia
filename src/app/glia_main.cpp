@@ -30,6 +30,7 @@
 #include "../core/state.h"
 #include "../config/config.h"
 #include "lifecycle.h"
+#include "help.h"
 #include <iostream>
 #include <vector>
 #include <string>
@@ -39,47 +40,52 @@ using glia::util::Translator;
 using glia::core::State;
 using glia::config::Config;
 
-void registerAllCreators() {
-    auto reg = [](const std::string& target, auto creator) {
-        CommandFactory::registerCreator(target, [creator](){ return creator(); });
-    };
+// Maps a target in rules.xml to its class.
+template <typename T>
+void registerCommand(const std::string& target) {
+    CommandFactory::registerCreator(target, [] {
+        std::unique_ptr<Command> command = std::make_unique<T>();
+        return command;
+    });
+}
 
-    reg("CheckoutLatestCommand", [](){ return std::make_unique<CheckoutLatestCommand>(); });
-    reg("CommitChangesCommand", [](){ return std::make_unique<CommitChangesCommand>(); });
-    reg("UpdateRepoCommand", [](){ return std::make_unique<UpdateRepoCommand>(); });
-    reg("QuickCommitCommand", [](){ return std::make_unique<QuickCommitCommand>(); });
-    reg("GliaAddCommand", [](){ return std::make_unique<GliaAddCommand>(); });
-    reg("GliaAddAllCommand", [](){ return std::make_unique<GliaAddAllCommand>(); });
-    reg("WorkspaceStatusCommand", [](){ return std::make_unique<WorkspaceStatusCommand>(); });
-    reg("WorkspaceSyncCommand", [](){ return std::make_unique<WorkspaceSyncCommand>(); });
-    reg("WorkspaceMeshCommand", [](){ return std::make_unique<WorkspaceMeshCommand>(); });
-    reg("WasteScanCommand", [](){ return std::make_unique<WasteScanCommand>(); });
-    reg("VerifyStructureCommand", [](){ return std::make_unique<VerifyStructureCommand>(); });
-    reg("AuditRepetitionCommand", [](){ return std::make_unique<AuditRepetitionCommand>(); });
-    reg("AuditCommitsCommand", [](){ return std::make_unique<AuditCommitsCommand>(); });
-    reg("HarvestCommand", [](){ return std::make_unique<HarvestCommand>(); });
-    reg("ReportCommand", [](){ return std::make_unique<ReportCommand>(); });
-    reg("StatusCommand", [](){ return std::make_unique<StatusCommand>(); });
-    reg("AuditCommand", [](){ return std::make_unique<AuditCommand>(); });
-    reg("PruneCommand", [](){ return std::make_unique<PruneCommand>(); });
-    reg("PruneCurrentCommand", [](){ return std::make_unique<PruneCurrentCommand>(); });
-    reg("RemoveBinariesCommand", [](){ return std::make_unique<RemoveBinariesCommand>(); });
-    reg("GliaInitCommand", [](){ return std::make_unique<GliaInitCommand>(); });
-    reg("ConfigCommand", [](){ return std::make_unique<ConfigCommand>(); });
-    reg("AnnotateCommand", [](){ return std::make_unique<AnnotateCommand>(); });
-    reg("AboutCommand", [](){ return std::make_unique<AboutCommand>(); });
-    reg("InitCommand", [](){ return std::make_unique<InitCommand>(); });
-    reg("CapabilitiesCommand", [](){ return std::make_unique<CapabilitiesCommand>(); });
-    reg("GenomeCommand", [](){ return std::make_unique<GenomeCommand>(); });
-    reg("DiscoverCommand", [](){ return std::make_unique<DiscoverCommand>(); });
-    reg("GateCheckCommand", [](){ return std::make_unique<GateCheckCommand>(); });
-    reg("RestrictionsCommand", [](){ return std::make_unique<RestrictionsCommand>(); });
-    reg("ScoreCommand", [](){ return std::make_unique<ScoreCommand>(); });
-    reg("QtlCommand", [](){ return std::make_unique<QtlCommand>(); });
-    reg("WorkflowCommand", [](){ return std::make_unique<WorkflowCommand>(); });
-    reg("TaskboxCommand", [](){ return std::make_unique<TaskboxCommand>(); });
-    reg("ReviewCommand", [](){ return std::make_unique<ReviewCommand>(); });
-    reg("CleanCommand", [](){ return std::make_unique<CleanCommand>(); });
+void registerAllCreators() {
+    registerCommand<CheckoutLatestCommand>("CheckoutLatestCommand");
+    registerCommand<CommitChangesCommand>("CommitChangesCommand");
+    registerCommand<UpdateRepoCommand>("UpdateRepoCommand");
+    registerCommand<QuickCommitCommand>("QuickCommitCommand");
+    registerCommand<GliaAddCommand>("GliaAddCommand");
+    registerCommand<GliaAddAllCommand>("GliaAddAllCommand");
+    registerCommand<WorkspaceStatusCommand>("WorkspaceStatusCommand");
+    registerCommand<WorkspaceSyncCommand>("WorkspaceSyncCommand");
+    registerCommand<WorkspaceMeshCommand>("WorkspaceMeshCommand");
+    registerCommand<WasteScanCommand>("WasteScanCommand");
+    registerCommand<VerifyStructureCommand>("VerifyStructureCommand");
+    registerCommand<AuditRepetitionCommand>("AuditRepetitionCommand");
+    registerCommand<AuditCommitsCommand>("AuditCommitsCommand");
+    registerCommand<HarvestCommand>("HarvestCommand");
+    registerCommand<ReportCommand>("ReportCommand");
+    registerCommand<StatusCommand>("StatusCommand");
+    registerCommand<AuditCommand>("AuditCommand");
+    registerCommand<PruneCommand>("PruneCommand");
+    registerCommand<PruneCurrentCommand>("PruneCurrentCommand");
+    registerCommand<RemoveBinariesCommand>("RemoveBinariesCommand");
+    registerCommand<GliaInitCommand>("GliaInitCommand");
+    registerCommand<ConfigCommand>("ConfigCommand");
+    registerCommand<AnnotateCommand>("AnnotateCommand");
+    registerCommand<AboutCommand>("AboutCommand");
+    registerCommand<InitCommand>("InitCommand");
+    registerCommand<CapabilitiesCommand>("CapabilitiesCommand");
+    registerCommand<GenomeCommand>("GenomeCommand");
+    registerCommand<DiscoverCommand>("DiscoverCommand");
+    registerCommand<GateCheckCommand>("GateCheckCommand");
+    registerCommand<RestrictionsCommand>("RestrictionsCommand");
+    registerCommand<ScoreCommand>("ScoreCommand");
+    registerCommand<QtlCommand>("QtlCommand");
+    registerCommand<WorkflowCommand>("WorkflowCommand");
+    registerCommand<TaskboxCommand>("TaskboxCommand");
+    registerCommand<ReviewCommand>("ReviewCommand");
+    registerCommand<CleanCommand>("CleanCommand");
 }
 
 int main(int argc, char** argv) {
@@ -124,18 +130,14 @@ int main(int argc, char** argv) {
 
     auto* cmd = registry.getCommand(cmdName);
     glia::core::CommandResult result;
-    if (cmd) {
+    if (const auto topic = helpTopic(parser)) {
+        if (topic->empty()) std::cout << Translator::t("help_header") << "\n\n";
+        result = showHelp(registry, "glia", *topic);
+    } else if (cmd) {
         State::set("last_cmd", cmdName);
         cmd->setOptions(parser.getOptions());
         result = cmd->execute(pos);
         State::save(appCfg.statePath);
-    } else if (cmdName == "help") {
-        std::cout << Translator::t("help_header") << "\n" << Translator::t("help_available") << "\n";
-        for (const auto& name : registry.listCommands()) {
-            auto* c = registry.getCommand(name);
-            std::cout << "  " << name << "\t" << c->description() << "\n";
-        }
-        result = {glia::core::ExitCode::Success, Translator::t("msg_done")};
     } else {
         std::cerr << Translator::t("msg_error") << ": " << cmdName << "\n";
         if (!std::filesystem::exists(rulesPath)) {

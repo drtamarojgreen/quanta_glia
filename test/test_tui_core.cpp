@@ -38,7 +38,20 @@ void test_macro_recorder() {
     std::cout << "test_macro_recorder passed" << std::endl;
 }
 
+void test_repository_directory() {
+    assert(repositoryDirectory("https://example.com/org/repo.git") == "repo");
+    assert(repositoryDirectory("https://example.com/org/repo/") == "repo");
+    assert(repositoryDirectory("git@example.com:repo.git") == "repo");
+    assert(repositoryDirectory("/srv/repo/.git") == "repo");
+    // Clean removes this directory, so it must never name anything but a child of home.
+    for (const char* url : {"", "/", "..", "https://example.com/..", "https://example.com/.", "x/-rf", "x/a b"}) {
+        assert(repositoryDirectory(url).empty());
+    }
+    std::cout << "test_repository_directory passed" << std::endl;
+}
+
 int main() {
+    test_repository_directory();
     test_undo_redo();
     test_key_mapper();
     test_macro_recorder();

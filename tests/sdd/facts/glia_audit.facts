@@ -23,17 +23,19 @@ Is robust_audit_commits_code = 0
 # Scoring and Structural Audit
 # Measured on a clean tree, with the same settings as "glia score" and this repository's
 # data/bypass.xml applied, so any source change moves these. Values are the card's first
-# measurement, before it adds its own fixture files.
+# measurement, before it adds its own fixture files. sorrel_test fails if any of them, or
+# any other fact, isn't what it measures. Fix the code, rather than the fact, unless the
+# new value is at least as strict.
 Is total_restrictions_violations = 0
 Is glia_health_index = 1
-Is glia_signal_noise_ratio = 168.622
+Is glia_signal_noise_ratio = 250.079
 Is glia_scoring_action = STABLE
 Is score_penalty_violation_delta = 2
 
 # This repository's exceptions, from data/bypass.xml
-Is bypass_entries = 180
+Is bypass_entries = 142
 Is bypass_invalid_entries = 0
-Is bypassed_violations = 276
+Is bypassed_violations = 236
 Is bypass_unused_entries = 0
 
 Is tui_name = status
@@ -61,3 +63,7 @@ Is tui_privacy_implemented = 1
 Is tui_benchmarks_implemented = 1
 Is tui_whatif_implemented = 1
 Is tui_tutorial_steps = 7
+Is tui_benchmark_timers = 3
+Is tui_tabs_drawn = 21
+Is tui_active_tab_follows_view = 1
+Is tui_modules = 5

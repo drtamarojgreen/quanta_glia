@@ -28,6 +28,7 @@ VISION_TEST_SOURCES := \
 
 # Mirrors CMakeLists.txt's GLIA_SOURCES_NO_MAIN list.
 GLIA_COMMON_SOURCES := \
+	src/util/repo_archive.cpp \
 	src/util/xml_parser.cpp \
 	src/util/translator.cpp \
 	src/core/state.cpp \
@@ -46,10 +47,13 @@ GLIA_COMMON_SOURCES := \
 	src/app/harvest_cmd.cpp \
 	src/app/prune_cmd.cpp \
 	src/app/report_cmd.cpp \
+	src/app/help.cpp \
 	src/app/status_cmd.cpp \
 	src/app/tui/tui_core.cpp \
 	src/app/tui/tui_widgets.cpp \
 	src/app/tui/tui_input.cpp \
+	src/app/tui/tui_container.cpp \
+	src/app/tui/tui_screen.cpp \
 	src/app/audit_cmd.cpp \
 	src/app/config_cmd.cpp \
 	src/app/annotate_cmd.cpp \
@@ -83,10 +87,13 @@ SORREL_SOURCES := \
 	src/app/harvest_cmd.cpp \
 	src/app/prune_cmd.cpp \
 	src/app/report_cmd.cpp \
+	src/app/help.cpp \
 	src/app/status_cmd.cpp \
 	src/app/tui/tui_core.cpp \
 	src/app/tui/tui_widgets.cpp \
 	src/app/tui/tui_input.cpp \
+	src/app/tui/tui_container.cpp \
+	src/app/tui/tui_screen.cpp \
 	src/app/annotate_cmd.cpp \
 	src/app/audit_cmd.cpp \
 	src/app/config_cmd.cpp \
@@ -101,6 +108,7 @@ SORREL_SOURCES := \
 	src/app/command_loader.cpp \
 	src/app/command_factory.cpp \
 	src/core/state.cpp \
+	src/util/repo_archive.cpp \
 	src/util/xml_parser.cpp \
 	src/util/translator.cpp \
 	src/config/config.cpp \
@@ -135,10 +143,13 @@ SDD_TEST_SOURCES := \
 	src/app/harvest_cmd.cpp \
 	src/app/prune_cmd.cpp \
 	src/app/report_cmd.cpp \
+	src/app/help.cpp \
 	src/app/status_cmd.cpp \
 	src/app/tui/tui_core.cpp \
 	src/app/tui/tui_widgets.cpp \
 	src/app/tui/tui_input.cpp \
+	src/app/tui/tui_container.cpp \
+	src/app/tui/tui_screen.cpp \
 	src/app/annotate_cmd.cpp \
 	src/app/audit_cmd.cpp \
 	src/app/config_cmd.cpp \
@@ -148,6 +159,7 @@ SDD_TEST_SOURCES := \
 	src/app/glia_score_cmds.cpp \
 	src/app/glia_qtl_cmd.cpp \
 	src/app/glia_workflow_cmds.cpp \
+	src/util/repo_archive.cpp \
 	src/util/xml_parser.cpp \
 	src/util/translator.cpp \
 	src/core/state.cpp \

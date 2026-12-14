@@ -13,7 +13,8 @@ enum class TuiMode { Normal, Palette, Command, Vim };
 enum class TuiView {
     Dashboard, Workspace, Notifications, AuditTrail, Explorer,
     Plugins, Changelog, Tenant, History, Diff, Profile,
-    Settings, Analytics, Alerts, Privacy, Benchmarks
+    Settings, Analytics, Alerts, Privacy, Benchmarks,
+    Container
 };
 
 struct Toast {
