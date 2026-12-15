@@ -33,7 +33,7 @@ def test_dashboard_lists_commands_and_starts_the_tutorial(home):
     ("3", "Notifications History"),
     ("4", "Session Audit Trail"),
     ("5", "Data Tree Explorer"),
-    ("6", "Plugin Manager"),
+    ("6", "Installed Commands"),
     ("7", "System Changelog"),
     ("8", "Command History Search"),
     ("9", "Side-by-Side Diff Viewer"),
@@ -55,11 +55,11 @@ def test_workspace_view_shows_the_repositories(home):
     assert re.search(r"alpha\s+main", dashboard(home, "2"))
 
 
-def test_changelog_reads_the_enhancements_document(home):
-    (home / "docs").mkdir()
-    (home / "docs" / "glia_enhancements.md").write_text("".join(f"entry {i}\n" for i in range(30)))
+def test_changelog_shows_builtin_release_notes_from_any_directory(home):
     out = dashboard(home, "7")
-    assert "entry 19" in out and "entry 20" not in out
+    assert "QuantaGlia Changelog" in out and "v1.1.0" in out
+    (home / "CHANGELOG.md").write_text("# Local Changelog\n- Custom release note\n")
+    assert "Custom release note" in dashboard(home, "7")
 
 
 def test_explorer_shows_the_rules_tree(home):
@@ -68,15 +68,23 @@ def test_explorer_shows_the_rules_tree(home):
     assert "name=workflow" in out
 
 
-def test_alerts_warn_about_a_long_session(home):
-    assert "AL-00" in dashboard(home, "!")
-    assert "AL-01" in dashboard(home, *(["g"] * 52), "!")
+def test_alerts_reflect_real_checks_and_can_be_acknowledged(home):
+    out = dashboard(home, "!", "ack:CHK:Knowledge Base", "!")
+    assert "CHK:Knowledge Base" in out
+    assert "Acknowledged alert CHK:Knowledge Base" in out
+    assert "ACK" in out
+
+    (home / "knowledge_base").mkdir()
+    (home / "audit.ledger").write_text("2026-12-14T00:00:00Z | INIT | kb | ok\n")
+    assert "No open alerts." in dashboard(home, "!")
 
 
-def test_analytics_reports_session_counts(home):
+def test_analytics_reports_real_measurements_and_command_summary(home):
+    glia(home, "about")
     out = dashboard(home, "2", "3", "4", "A")
-    assert "Session Depth" in out and "SHALLOW" in out
-    assert "DEEP" in dashboard(home, *(["1"] * 11), "A")
+    assert "Measurements" in out and "Session Depth" in out
+    assert "Command History Summary" in out and "about" in out
+    assert "OPTIMAL" not in out and "SHALLOW" not in out
 
 
 def test_history_lists_what_was_typed(home):
@@ -107,15 +115,16 @@ def test_paste_with_an_empty_clipboard_does_nothing(home):
 
 @pytest.mark.parametrize("key,message", [
     ("+", "Pane resized: 85"), ("=", "Pane resized: 85"), ("-", "Pane resized: 75"),
-    ("g", "Jump to Top"), ("G", "Jump to Bottom"), ("x", "Row selected"), ("X", "Row selected"),
+    ("g", "Jump to Top"), ("G", "Jump to Bottom"),
     ("d", "Dense Mode"), ("b", "Bookmarked current view"), ("B", "Bookmarked current view"),
 ])
 def test_keys_raise_notifications(home, key, message):
     assert message in dashboard(home, key)
 
 
-def test_selecting_after_jumping_to_the_bottom_uses_the_last_row(home):
-    assert "Jump to Bottom" in dashboard(home, "G", "x", "x")
+def test_x_on_alerts_acknowledges_open_alert(home):
+    out = dashboard(home, "!", "x")
+    assert "Acknowledged alert CHK:" in out
 
 
 def test_dense_mode_toggles_back(home):
@@ -147,15 +156,18 @@ def test_the_user_tenant_and_privacy_pages_are_gone(home, key):
 
 
 def test_lock_requires_the_pin(home):
-    out = dashboard(home, "l", "0000", "1234")
+    out = dashboard(home, "l", "7890", "0000", "7890", "S")
     assert "GLIA SESSION LOCKED" in out
     assert "Invalid PIN" in out
     assert "Session unlocked" in out
+    assert "(set in memory)" in out
+    assert "7890" not in out.split("System Settings")[1]
+    assert "7890" not in (home / "state.json").read_text()
 
 
 def test_notifications_key_shows_severities(home):
     # INFO, SUCCESS, WARNING
-    out = dashboard(home, "g", "x", "L", "1234", "n", "")
+    out = dashboard(home, "g", "b", "L", "4321", "4321", "n", "")
     for severity in ("INFO", "SUCCESS", "WARNING"):
         assert severity in out
 
@@ -164,11 +176,12 @@ def test_cheat_sheet(home):
     assert "Keyboard Cheat Sheet" in dashboard(home, "h", "")
 
 
-def test_macro_key_replays_earlier_keys(home):
-    out = dashboard(home, "g", "x", "m")
-    assert "REPLAY: g" in out and "REPLAY: x" in out
-    assert "REPLAY: m" not in out
-    assert "Replaying last macro" in out
+def test_macro_records_and_replays_actions(home):
+    out = dashboard(home, "m", "7", "m", "1", "M")
+    assert "Macro recording started" in out
+    assert "Macro stopped (1 steps)" in out
+    assert "Replaying macro (1 steps)" in out
+    assert out.count("QuantaGlia Changelog") >= 2
 
 
 @pytest.mark.parametrize("fmt,expected", [
@@ -190,7 +203,7 @@ def test_export_defaults_and_rejects_bad_formats(home):
 
 def test_typing_a_command_runs_it_after_confirmation(home):
     out = dashboard(home, "about", "n", "y", "")
-    assert "Resource Impact Preview" in out
+    assert "Are you sure you want to execute about?" in out
     assert "Glia Systems Architect" in out
     assert "Direct Execution: about" in out
 
@@ -206,15 +219,14 @@ def test_declining_a_typed_command_does_not_run_it(home):
     assert not (home / "graph.csv").exists()
 
 
-def test_failing_and_scan_commands_report_their_estimates(home):
+def test_failing_and_scan_commands_report_their_outcome(home):
     out = dashboard(home, "waste-scan", "n", "y", "", "harvest", "n", "y", "")
-    assert "CPU: +0.5s" in out
-    assert "MEM: +50MB" in out
+    assert "CPU: +" not in out and "MEM: +" not in out
     assert re.search(r"\[ERROR\s*\].*Direct Execution: harvest", out)
 
 
 def test_typing_status_does_not_nest_the_dashboard(home):
-    assert "Resource Impact Preview" not in dashboard(home, "status")
+    assert "Execute as dry-run?" not in dashboard(home, "status")
 
 
 def test_palette_lists_matches_and_runs_the_selection(home):
@@ -231,9 +243,10 @@ def test_palette_dry_run_and_fuzzy_search(home):
     assert not (home / "graph.csv").exists()
 
 
-def test_palette_declines_and_estimates(home):
+def test_palette_declines_without_fake_estimates(home):
     out = dashboard(home, ":", "wastescan", "1", "n", "n", "", ":", "harvest", "1", "n", "n", "")
-    assert "CPU: +0.5s" in out and "MEM: +50MB" in out
+    assert "Are you sure you want to execute waste-scan?" in out
+    assert "CPU: +" not in out and "MEM: +" not in out
 
 
 def test_palette_failing_command_is_reported(home):
@@ -242,7 +255,7 @@ def test_palette_failing_command_is_reported(home):
 
 @pytest.mark.parametrize("selection", ["", "99", "0"])
 def test_palette_can_be_cancelled(home, selection):
-    assert "Resource Impact Preview" not in dashboard(home, ":", "about", selection)
+    assert "Execute as dry-run?" not in dashboard(home, ":", "about", selection)
 
 
 def test_palette_rejects_invalid_input(home):
@@ -251,7 +264,7 @@ def test_palette_rejects_invalid_input(home):
 
 
 def test_palette_will_not_run_the_dashboard_from_itself(home):
-    assert "Resource Impact Preview" not in dashboard(home, ":", "/^status$/", "1")
+    assert "Execute as dry-run?" not in dashboard(home, ":", "/^status$/", "1")
 
 
 def test_vim_mode_navigates_and_leaves(home):
@@ -306,7 +319,7 @@ def test_health_without_the_score_command_is_not_invented(home):
 def test_low_health_raises_an_alert_and_shows_in_the_sparkline(home):
     violations(home, 2)
     out = dashboard(home, "!")
-    assert "AL-02" in out and "AL-00" not in out
+    assert "HEALTH" in out and "CRITICAL" in out
     assert "\u2586" in dashboard(home, "A").split("Health Sparkline:")[-1].split("\n")[0]
     violations(home, 6)
     assert "\u2583" in dashboard(home, "A").split("Health Sparkline:")[-1].split("\n")[0]
@@ -340,7 +353,7 @@ def test_plain_glia_with_no_input_exits(home):
 
 
 def test_end_of_input_never_unlocks_the_session(home):
-    r = glia(home, "status", stdin="l\n", timeout=10)
+    r = glia(home, "status", stdin="l\n4321\n", timeout=10)
     assert "GLIA SESSION LOCKED" in r.stdout
     assert "Session unlocked" not in r.stdout
     assert "Invalid PIN" not in r.stdout
@@ -368,7 +381,7 @@ def test_lower_case_p_still_pastes(home):
 
 
 @pytest.mark.parametrize("key,label", [
-    ("5", "Explorer"), ("6", "Plugins"), ("7", "Changelog"), ("8", "History"), ("9", "Diff"),
+    ("5", "Explorer"), ("6", "Commands"), ("7", "Changelog"), ("8", "History"), ("9", "Diff"),
     ("S", "Settings"), ("A", "Analytics"), ("!", "Alerts"), ("*", "Benchmarks"),
 ])
 def test_every_view_is_named_in_the_breadcrumbs_and_has_help(home, key, label):
@@ -409,8 +422,25 @@ def test_workspace_view_without_the_status_command(home):
     assert "Workspace status command not registered" in dashboard(home, "2")
 
 
-def test_session_history_is_capped_in_the_sparkline(home):
-    assert "▆" not in dashboard(home, *(["g"] * 25), "A").split("Health Sparkline:")[-1].split("\n")[0]
+def test_session_history_is_persisted_once_per_measurement(home):
+    dashboard(home, "g", "g", "g")
+    assert (home / "state.json").read_text().count("1.0000") == 1
+
+
+def test_phase3_bookmarks_history_search_and_configurable_alerts(home):
+    (home / "config.yaml").write_text("alert_health_min: 0.95\nalert_failure_limit: 1\n")
+    (home / "audit.ledger").write_text("2026-12-14T00:00:00Z | PRUNE | old_repo | aged\n")
+    glia(home, "about")
+
+    out = dashboard(home, "7", "B", "1", ":", "bmk:6", "4", "filter:PRUNE", "8", "filter:about")
+    assert "Bookmarked current view" in out
+    assert "Opened bookmark" in out
+    assert "PRUNE" in out
+    assert "about" in out
+    assert '"tui_bookmarks": "6"' in (home / "state.json").read_text()
+
+    restarted = dashboard(home, ":", "unbmk:6")
+    assert "Removed bookmark" in restarted
 
 
 def test_legacy_and_malformed_rules_report_clear_error_without_hanging(home):
@@ -446,3 +476,36 @@ def test_score_and_dashboard_prune_ignored_dot_and_nested_repo_dirs(home):
     assert score_out.returncode == 0
     assert "VIOLATIONS = 0" in score_out.stdout
     assert "System Health: 100%" in dashboard(home)
+
+
+def test_phase1_removes_fake_entries_and_uses_real_system_checks(home):
+    out = dashboard(home, "6", "S", "v", "i", "about", "n", "n", "")
+    assert "Rules" in out and "Knowledge Base" in out and "Audit Ledger" in out
+    assert "[VIM]" in out
+    for fake in ("TUI Interface", "Resource Impact Preview", "CPU: +", "MEM: +", "CloudSync", "EthosAudit",
+                 "VulnerabilityScan", "[I] Install Plugin", "Screen Reader Semantic", "Session Progress",
+                 "then [j/k]"):
+        assert fake not in out
+
+
+def test_phase2_settings_persist_and_pin_is_never_exposed(home):
+    out = dashboard(home, "S", "set:time", "set:tz", "set:dense", "3", "4", "E", "md", "exp.md")
+    assert "Time Format: RELATIVE" in out
+    assert "Time Zone:   UTC" in out
+    assert "Dense Mode:  ON" in out
+    assert "just now" in out
+    assert "UTC" in (home / "exp.md").read_text()
+    assert "1234" not in out
+
+    restarted = dashboard(home, "S")
+    assert "Time Format: RELATIVE" in restarted
+    assert "Time Zone:   UTC" in restarted
+    assert "Dense Mode:  ON" in restarted
+    assert "(not set; prompted on lock)" in restarted
+
+
+def test_phase5_config_keymap_remaps_dashboard_action(home):
+    (home / "config.yaml").write_text("keymap: Z=view_workspace, W=switch_theme\n")
+    out = dashboard(home, "Z", "W")
+    assert "Workspace Nodes Status" in out
+    assert "Theme: high-contrast" in out

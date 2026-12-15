@@ -8,6 +8,7 @@
 #include <vector>
 #include <string>
 #include "command.h"
+#include "command_loader.h"
 #include "lifecycle.h"
 #include "help.h"
 #include "about.h"
@@ -18,10 +19,19 @@
 #include "report_cmd.h"
 #include "glia_workflow_cmds.h"
 #include "../config/config.h"
+#include "../core/state.h"
 #include "../cli/cli.h"
+#include "../util/fs_utils.h"
+#include "../util/translator.h"
 
 int main(int argc, char** argv) {
     glia::app::Lifecycle::preRun();
+
+    glia::config::Config appCfg;
+    appCfg.load("config.yaml");
+    auto globals = glia::app::CommandLoader::loadGlobals(glia::util::findRulesXml());
+    glia::util::Translator::load(globals.uiStrings);
+    glia::core::State::load(appCfg.statePath);
 
     glia::app::CommandRegistry registry;
     registry.registerCommand(std::make_unique<glia::app::AboutCommand>());
@@ -57,6 +67,7 @@ int main(int argc, char** argv) {
     } else if (cmd) {
         cmd->setOptions(parser.getOptions());
         result = cmd->execute(pos);
+        glia::core::State::save(appCfg.statePath);
     } else {
         result = {glia::core::ExitCode::UsageError, "Unknown command: " + cmdName};
     }

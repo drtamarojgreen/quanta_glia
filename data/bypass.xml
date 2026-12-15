@@ -391,9 +391,6 @@
   <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="test/test_core_modules.cpp" contains="std::string text() const { return m_out.str(); }">
     <reason>Test code: a helper or a small program used as test input.</reason>
   </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="test/test_core_modules.cpp" contains="std::string title() const override { return &quot;Widget Title&quot;; }">
-    <reason>Test code: a helper or a small program used as test input.</reason>
-  </bypass>
 
   <!-- test/test_environment.cpp -->
   <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="test/test_environment.cpp" contains="const std::string mainContent = &quot;int main(){return 0;}\n&quot;;">

@@ -24,6 +24,21 @@ bool parsePositiveInt(const std::string& value, int& target) {
     }
     return ok;
 }
+
+bool parseDouble(const std::string& value, double& target) {
+    bool ok = false;
+    try {
+        size_t parsed = 0;
+        const double num = std::stod(value, &parsed);
+        if (parsed == value.size()) {
+            target = num;
+            ok = true;
+        }
+    } catch (const std::exception&) {
+        ok = false;
+    }
+    return ok;
+}
 }
 
 Config::Config()
@@ -34,6 +49,8 @@ Config::Config()
     , logLevel("INFO")
     , maxDepth(5)
     , maxLinesPerFile(500)
+    , alertHealthMin(0.9)
+    , alertFailureLimit(3)
 {
     targetTopics = {"README", "LICENSE", "CONTRIBUTING"};
     searchPaths = {"/"};
@@ -52,8 +69,12 @@ bool Config::load(const std::string& path) {
         line = glia::util::trim(line);
         if (line.empty() || line[0] == '#') continue;
 
-        size_t sepPos = line.find('=');
-        if (sepPos == std::string::npos) sepPos = line.find(':');
+        const size_t eqPos = line.find('=');
+        const size_t colonPos = line.find(':');
+        size_t sepPos = std::string::npos;
+        if (eqPos != std::string::npos && colonPos != std::string::npos) sepPos = std::min(eqPos, colonPos);
+        else if (eqPos != std::string::npos) sepPos = eqPos;
+        else sepPos = colonPos;
 
         if (sepPos != std::string::npos) {
             std::string key = glia::util::trim(line.substr(0, sepPos));
@@ -85,6 +106,18 @@ bool Config::load(const std::string& path) {
                     std::cerr << "Ignoring invalid max_lines_per_file in " << path << " line " << lineNum << "\n";
                 }
             }
+            else if (key == "alert_health_min") {
+                if (!parseDouble(value, alertHealthMin) || alertHealthMin < 0.0 || alertHealthMin > 1.0) {
+                    alertHealthMin = 0.9;
+                    std::cerr << "Ignoring invalid alert_health_min in " << path << " line " << lineNum << "\n";
+                }
+            }
+            else if (key == "alert_failure_limit") {
+                if (!parsePositiveInt(value, alertFailureLimit) || alertFailureLimit < 1) {
+                    alertFailureLimit = 3;
+                    std::cerr << "Ignoring invalid alert_failure_limit in " << path << " line " << lineNum << "\n";
+                }
+            }
             else if (key == "target_topics") {
                 targetTopics.clear();
                 std::stringstream ss(value);
@@ -96,6 +129,18 @@ bool Config::load(const std::string& path) {
                 std::stringstream ss(value);
                 std::string item;
                 while (std::getline(ss, item, ',')) searchPaths.push_back(glia::util::trim(item));
+            }
+            else if (key == "keymap" || key == "key_bindings") {
+                std::stringstream ss(value);
+                std::string item;
+                while (std::getline(ss, item, ',')) {
+                    item = glia::util::trim(item);
+                    const size_t bindSep = item.find('=');
+                    if (bindSep == std::string::npos) continue;
+                    const std::string bindKey = glia::util::trim(item.substr(0, bindSep));
+                    const std::string bindAction = glia::util::trim(item.substr(bindSep + 1));
+                    if (!bindKey.empty() && !bindAction.empty()) keyBindings[bindKey] = bindAction;
+                }
             }
         }
     }

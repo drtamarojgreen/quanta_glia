@@ -5,11 +5,12 @@
 #include <string>
 #include <map>
 #include <deque>
+#include <set>
 #include <chrono>
 
 namespace glia::app {
 
-enum class TuiMode { Normal, Palette, Command, Vim };
+enum class TuiMode { Normal, Palette, Vim };
 enum class TuiView {
     Dashboard, Workspace, Notifications, AuditTrail, Explorer,
     Plugins, Changelog, History, Diff,
@@ -20,12 +21,22 @@ enum class TuiView {
 struct Toast {
     std::string message;
     std::string severity;
+    std::chrono::system_clock::time_point created = std::chrono::system_clock::now();
 };
 
 struct AuditEntry {
     std::string action;
     std::string timestamp;
+    std::chrono::system_clock::time_point created = std::chrono::system_clock::now();
 };
+
+std::string formatTimestamp(std::chrono::system_clock::time_point when, bool absolute, bool useUtc);
+std::string timezoneLabel(bool useUtc);
+std::vector<double> parseHealthHistory(const std::string& serialized);
+std::string serializeHealthHistory(const std::vector<double>& history);
+std::vector<std::string> parseListState(const std::string& serialized);
+std::string serializeListState(const std::vector<std::string>& items);
+std::string builtInChangelog();
 
 struct TuiContext {
     std::vector<std::string> bookmarks;
@@ -33,17 +44,17 @@ struct TuiContext {
     std::vector<std::string> commandHistory;
     std::vector<TuiView> viewHistory;
     std::vector<AuditEntry> auditTrail;
-    int historyIndex = -1;
     int paneWidth = 80;
     bool denseMode = false;
     int selectionIndex = 0;
     int tutorialStep = 0;
     std::vector<double> healthHistory;
-    std::vector<std::string> selectedRows;
-    std::map<std::string, std::string> savedQueries;
-    std::string pin = "1234";
+    std::set<std::string> acknowledgedAlerts;
+    std::string auditFilter;
+    std::string historyFilter;
+    std::string pin;
     bool absoluteTime = true;
-    bool caseSensitive = false;
+    bool useUtc = false;
 };
 
 class UndoRedoManager {
@@ -68,6 +79,7 @@ class MacroRecorder {
 public:
     void start();
     void stop();
+    bool isActive() const;
     void record(const std::string& cmd);
     const std::vector<std::string>& getMacro() const { return m_macro; }
 private:

@@ -275,7 +275,7 @@ The User, Tenant and Privacy pages had nothing behind them either, and were remo
 |---|---|---|---|---|---|
 | 4.1 | Plugins | Built-in commands listed as plugins | Load commands from `~/.glia/plugins/*.xml` with `type="external"`, which `CommandLoader` supports already. Install copies a file after showing what it runs. A build replaces `rules.xml`, so plugins can't live there, and `RESTRICTIONS.md` would have to allow commands from elsewhere (L) | Rename the page to Commands, and leave out the marketplace (S) | **B** now, and A when someone has a plugin to add |
 
-**Finished when** the decision is written here, and the page matches it. A marketplace that downloads code isn't planned: it would need signing and review first.
+**Decision:** Option **B** adopted — renamed the page to **Commands** and removed the marketplace mocks. A marketplace that downloads code isn't planned: it would need signing and review first.
 
 ### Phase 5: clean up
 

@@ -16,6 +16,12 @@ namespace fs = std::filesystem;
 namespace {
 constexpr size_t kContext = 3;  // lines around a change when only changes are shown
 constexpr size_t kTabWidth = 4;
+constexpr size_t kLargestHostFile = 1000000;  // matches ContainerWorkspace::readFile limit
+
+std::string sourceLabel(DiffViewer::Source source) {
+    const bool isHost = source == DiffViewer::Source::Host;
+    return isHost ? "Host" : "Container";
+}
 
 std::string joined(const std::vector<std::string>& lines) {
     std::string text;
@@ -34,6 +40,41 @@ std::string drawable(const std::string& line) {
 }
 }
 
+void DiffViewer::toggleSource(Side& side) {
+    side.source = (side.source == Source::Container) ? Source::Host : Source::Container;
+    const std::string sideName = (&side == &original) ? "left" : "right";
+    if (side.source == Source::Host) {
+        side.help = "File on the host for the " + sideName + " side (or prefix container:). Relative paths start here.";
+    } else {
+        side.help = "File in the container for the " + sideName + " side (or prefix host:). Relative paths start at home.";
+    }
+}
+
+std::string DiffViewer::readHostFile(const std::string& path, std::string& content) {
+    content.clear();
+    const fs::path target(glia::util::expandUser(path));
+    std::error_code ec;
+    const auto status = fs::status(target, ec);
+    if (ec || !fs::exists(status)) return "No such file";
+    if (fs::is_directory(status)) return "This is a directory";
+    if (!fs::is_regular_file(status)) return "Unable to read the file";
+    const auto size = fs::file_size(target, ec);
+    if (!ec && size > kLargestHostFile) return "The file is larger than 1 MB";
+
+    std::ifstream file(target, std::ios::binary);
+    if (!file.is_open()) return "Permission denied";
+    std::string data;
+    data.resize(kLargestHostFile + 1);
+    file.read(&data[0], static_cast<std::streamsize>(data.size()));
+    const auto readCount = static_cast<size_t>(file.gcount());
+    data.resize(readCount);
+    if (file.bad()) return "Unable to read the file";
+    if (data.size() > kLargestHostFile) return "The file is larger than 1 MB";
+    if (data.find('\0') != std::string::npos) return "This is a binary file";
+    content = std::move(data);
+    return "";
+}
+
 bool DiffViewer::load(const ContainerWorkspace& container) {
     m_rows.clear();
     m_problem.clear();
@@ -42,9 +83,27 @@ bool DiffViewer::load(const ContainerWorkspace& container) {
         side->problem.clear();
         if (side->path.empty()) continue;
         std::string content;
-        side->problem = container.readFile(side->path, content);
+        Source effective = side->source;
+        std::string cleanPath = side->path;
+        if (glia::util::startsWith(cleanPath, "host:")) {
+            effective = Source::Host;
+            cleanPath = glia::util::trim(cleanPath.substr(5));
+        } else if (glia::util::startsWith(cleanPath, "container:")) {
+            effective = Source::Container;
+            cleanPath = glia::util::trim(cleanPath.substr(10));
+        }
+        if (cleanPath.empty()) {
+            side->problem = "No such file";
+            continue;
+        }
+        side->problem = (effective == Source::Host)
+                            ? readHostFile(cleanPath, content)
+                            : container.readFile(cleanPath, content);
         std::stringstream stream(content);
-        for (std::string line; std::getline(stream, line);) side->lines.push_back(line);
+        for (std::string line; std::getline(stream, line);) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            side->lines.push_back(line);
+        }
     }
     if (!original.problem.empty() || !modified.problem.empty()) return false;
     if (!original.path.empty() && !modified.path.empty()) return compare();
@@ -180,9 +239,11 @@ void DiffViewer::render(std::ostream& out, int width, const Style& style, bool l
         const std::string text = links ? " " + key + " " + label + " " : "[" + key + "] " + label;
         return link(key, help, style.paint(&Theme::button, text));
     };
-    out << "\n" << button("R", "Reload", "Read the files from the container again.") << " "
+    out << "\n" << button("R", "Reload", "Read the files again.") << " "
         << button("f", onlyChanges ? "Show whole files" : "Show only changes", "Switch between whole files and the lines around changes.")
-        << "  " << style.paint(&Theme::dim, containerId.empty() ? "No container: enter its ID on the Container page (C)."
+        << " " << button("[", "Left: " + sourceLabel(original.source), "Switch left side between Container and Host.")
+        << " " << button("]", "Right: " + sourceLabel(modified.source), "Switch right side between Container and Host.")
+        << "  " << style.paint(&Theme::dim, containerId.empty() ? "No container: enter its ID on the Container page (C), or switch to Host."
                                                                  : "Container: " + glia::util::printable(containerId)) << "\n";
     if (!summary().empty()) out << style.bold(summary()) << "\n";
     out << "\n";

@@ -201,3 +201,35 @@ def test_a_long_file_scrolls_without_delay(open_terminal, files):
         t.send(DOWN)
         t.wait(f"Lines {i + 2}-")
     assert time.time() - start < 6
+
+
+def test_host_files_can_be_viewed_and_compared_without_a_container(home):
+    (home / "a.txt").write_text(OLD)
+    (home / "b.txt").write_text(NEW)
+    out = glia(home, "status", stdin="9\n[\n]\n<\na.txt\n>\nb.txt\nq\n").stdout
+    page = re.sub(r"\x1b\[[\d;]*m", "", out[out.rindex("Side-by-Side Diff Viewer"):])
+    assert "Left: Host" in page and "Right: Host" in page
+    assert "1 line changed, 1 added, 1 removed" in page
+    assert rows(page) == ["1 one 1 one", "2 - two 2 + 2", "3 three 3 three", "4 - four", "5 five 4 five", "5 + six"]
+
+
+def test_host_and_container_files_can_be_compared_together(files, home):
+    (home / "host_new.txt").write_text(NEW)
+    out = files.plain("<", "old.txt", "]", ">", "host_new.txt")
+    assert "Left: Container" in out and "Right: Host" in out
+    assert "1 line changed, 1 added, 1 removed" in out
+
+    prefixed = files.plain("<", "old.txt", ">", "host:host_new.txt")
+    assert "1 line changed, 1 added, 1 removed" in prefixed
+
+
+def test_host_toggle_works_in_a_terminal(open_terminal, home):
+    (home / "local.txt").write_text(OLD)
+    t = open_terminal(columns=120)
+    t.click("9 Diff")
+    t.click("[ Left: Container")
+    t.wait("[ Left: Host")
+    t.click("< Original")
+    t.wait("File on the host for the left side")
+    t.send("local.txt\r")
+    t.wait("5 lines")

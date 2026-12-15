@@ -29,8 +29,10 @@
 #include "../util/translator.h"
 #include "../core/state.h"
 #include "../config/config.h"
+#include "../trigger/trigger.h"
 #include "lifecycle.h"
 #include "help.h"
+#include <chrono>
 #include <iostream>
 #include <vector>
 #include <string>
@@ -137,7 +139,13 @@ int main(int argc, char** argv) {
         } else if (cmd) {
             State::set("last_cmd", cmdName);
             cmd->setOptions(parser.getOptions());
+            const auto cmdStart = std::chrono::steady_clock::now();
             result = cmd->execute(pos);
+            const auto cmdMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - cmdStart).count();
+            if (cmdName != "status") {
+                glia::trigger::TriggerEngine::record({cmdName, static_cast<int>(result.code), cmdMs});
+            }
             State::save(appCfg.statePath);
         } else {
             std::cerr << Translator::t("msg_error") << ": " << cmdName << "\n";

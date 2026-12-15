@@ -37,9 +37,9 @@ Is score_penalty_violation_delta = 2
 Is score_ignored_dirs_pruned = 1
 
 # This repository's exceptions, from data/bypass.xml
-Is bypass_entries = 142
+Is bypass_entries = 141
 Is bypass_invalid_entries = 0
-Is bypassed_violations = 236
+Is bypassed_violations = 235
 Is bypass_unused_entries = 0
 
 Is tui_name = status
@@ -73,3 +73,9 @@ Is tui_active_tab_follows_view = 1
 Is tui_modules = 6
 Is tui_monochrome_utf8_safe = 1
 Is tui_invalid_state_safe = 1
+Is tui_diff_host_supported = 1
+Is tui_phase1_real_checks_only = 1
+Is tui_phase2_settings_persist = 1
+Is tui_phase3_real_features = 1
+Is tui_phase4_commands_page = 1
+Is tui_phase5_cleanup_verified = 1

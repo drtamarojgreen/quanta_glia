@@ -9,20 +9,26 @@
 
 namespace glia::app {
 
-// Shows two files from the container side by side with their differences, or one file.
+// Shows two files (from the host or a container) side by side with their differences, or one file.
 class DiffViewer {
 public:
+    enum class Source { Container, Host };
+
     struct Side {
         std::string key;    // on the page
         std::string label;
         std::string help;
-        std::string path;   // in the container
+        std::string path;   // host path or container path (optional host:/container: prefix)
+        Source source = Source::Container;
         std::vector<std::string> lines;
         std::string problem;  // why the file can't be shown
     };
-    Side original{"<", "Original", "File in the container for the left side. Relative paths start at home.", "", {}, ""};
-    Side modified{">", "Modified", "File in the container for the right side. Relative paths start at home.", "", {}, ""};
+    Side original{"<", "Original", "File in the container for the left side (or prefix host:). Relative paths start at home.", "", Source::Container, {}, ""};
+    Side modified{">", "Modified", "File in the container for the right side (or prefix host:). Relative paths start at home.", "", Source::Container, {}, ""};
     bool onlyChanges = false;
+
+    void toggleSource(Side& side);
+    static std::string readHostFile(const std::string& path, std::string& content);
 
     // Reads the files that have a path again, and compares them if both do. Returns whether
     // everything could be read.

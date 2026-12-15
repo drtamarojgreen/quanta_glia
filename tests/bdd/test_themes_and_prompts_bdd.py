@@ -98,7 +98,7 @@ def test_monochrome_works_in_utf8_and_persists_across_restart(open_terminal, hom
 
     again = open_terminal(rows=40, columns=100, LC_ALL="C.UTF-8")
     again.wait("Theme monochrome")
-    again.wait("System Core")
+    again.wait("Rules")
 
 
 # The 16 basic colors as xterm draws them. Terminals vary.

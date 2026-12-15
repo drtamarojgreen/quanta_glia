@@ -176,10 +176,18 @@ def test_config_reads_one_setting(home):
     assert glia(home, "config", "no_such_setting").returncode == 1
 
 
-def test_status_with_an_argument_prints_the_short_table(home):
-    r = glia(home, "status", "brief")
-    assert r.returncode == 0
-    assert "KB" in r.stdout and "Audit" in r.stdout
+def test_status_with_an_argument_prints_real_system_checks(home):
+    missing = glia(home, "status", "brief")
+    assert missing.returncode != 0
+    assert "Rules" in missing.stdout and "Knowledge Base" in missing.stdout and "Audit Ledger" in missing.stdout
+    assert "Not set up" in missing.stdout
+
+    (home / "knowledge_base").mkdir()
+    (home / "audit.ledger").write_text("2026-12-14 init\n")
+    ready = glia(home, "status", "brief")
+    assert ready.returncode == 0
+    assert "Not set up" not in ready.stdout
+    assert ready.stdout.count("OK") >= 3
 
 
 def test_git_version_runs_the_external_command(home):

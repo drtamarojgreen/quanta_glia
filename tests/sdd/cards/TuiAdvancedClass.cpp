@@ -12,10 +12,13 @@
 #include <thread>
 #include <vector>
 #include "app/about.h"
+#include "app/command_loader.h"
 #include "app/status_cmd.h"
+#include "app/tui/tui_diff.h"
 #include "core/state.h"
 #include "util/benchmark_utils.h"
 #include "util/fs_utils.h"
+#include <fstream>
 
 namespace {
 // Runs the dashboard with one line of input for each key, and returns what it printed.
@@ -91,16 +94,18 @@ void advanced_tui_verification() {
     std::cout << "tui_analytics_implemented = "
               << contains(dashboard({"A"}), {"Health & Performance Analytics", "Session Actions", "Session Depth"}) << std::endl;
     std::cout << "tui_alerts_implemented = "
-              << contains(dashboard(std::vector<std::string>(52, "g")), {"Jump to Top"}) *
-                     contains(dashboard({"!"}), {"Threshold Alerts", "AL-00"}) << std::endl;
+              << contains(dashboard({"!", "ack:CHK:Knowledge Base", "!"}), {"Threshold Alerts", "CHK:Knowledge Base", "ACK"})
+              << std::endl;
     // The User, Tenant and Privacy pages had nothing behind them, and were removed.
     int removedPages = 0;
     for (const char* key : {"U", "t", "Y"}) {
         removedPages += contains(dashboard({key, "3"}), {"Unknown command: " + std::string(key)}) == 1 ? 0 : 1;
     }
     std::cout << "tui_removed_pages_reachable = " << removedPages << std::endl;
+    const std::string aboutConfirm = dashboard({"about", "n", "y", ""});
     std::cout << "tui_whatif_implemented = "
-              << contains(dashboard({"about", "n", "y", ""}), {"Resource Impact Preview", "CPU: +0.1s", "Direct Execution: about"})
+              << (contains(aboutConfirm, {"Are you sure you want to execute about?", "Direct Execution: about"}) &&
+                  aboutConfirm.find("CPU: +") == std::string::npos ? 1 : 0)
               << std::endl;
 
     const std::string tutorial = dashboard({"2", ":", "", "", "T", "u", "v", "i", "h", ""});
@@ -143,4 +148,97 @@ void advanced_tui_verification() {
     const std::string invalidOut = dashboard({"3"});
     glia::core::State::set("tui_pane_width", savedWidth);
     std::cout << "tui_invalid_state_safe = " << contains(invalidOut, {"Ignoring invalid tui_pane_width"}) << std::endl;
+
+    // Verify Diff viewer supports comparing host files without a container
+    const std::filesystem::path diffDir = glia::util::createPrivateDirectory("glia_sdd_diff_");
+    int diffHostOk = 0;
+    if (!diffDir.empty()) {
+        const auto leftHost = diffDir / "a.txt";
+        const auto rightHost = diffDir / "b.txt";
+        std::ofstream a(leftHost);
+        a << "one\ntwo\n";
+        a.close();
+        std::ofstream b(rightHost);
+        b << "one\nTWO\n";
+        b.close();
+        glia::app::ContainerWorkspace cw(diffDir);
+        glia::app::DiffViewer diff;
+        diff.toggleSource(diff.original);
+        diff.toggleSource(diff.modified);
+        diff.original.path = leftHost.string();
+        diff.modified.path = rightHost.string();
+        if (diff.load(cw)) {
+            std::ostringstream out;
+            diff.render(out, 90, glia::app::Style{}, false, "");
+            diffHostOk = contains(out.str(), {"Left: Host", "Right: Host", "1 line changed"});
+        }
+        std::error_code ec;
+        std::filesystem::remove_all(diffDir, ec);
+    }
+    std::cout << "tui_diff_host_supported = " << diffHostOk << std::endl;
+
+    // Phase 1: verify fabricated texts are gone and real system checks are shown
+    const std::string phase1 = dashboard({"6", "S", "v", "i"});
+    int phase1Clean = contains(phase1, {"Rules", "Knowledge Base", "Audit Ledger", "[VIM]"});
+    for (const char* fake : {"TUI Interface", "CloudSync", "EthosAudit", "VulnerabilityScan",
+                             "[I] Install Plugin", "Screen Reader Semantic", "Session Progress",
+                             "then [j/k]"}) {
+        if (phase1.find(fake) != std::string::npos) phase1Clean = 0;
+    }
+    std::cout << "tui_phase1_real_checks_only = " << phase1Clean << std::endl;
+
+    // Phase 2: interactive settings persist to State, timestamps follow format/tz, and no PIN 1234 is exposed
+    const std::string savedFmt = glia::core::State::get("tui_time_format", "absolute");
+    const std::string savedTz = glia::core::State::get("tui_timezone", "local");
+    const std::string savedDense = glia::core::State::get("tui_dense_mode", "0");
+    glia::core::State::set("tui_time_format", "absolute");
+    glia::core::State::set("tui_timezone", "local");
+    glia::core::State::set("tui_dense_mode", "0");
+    const std::string phase2 = dashboard({"S", "set:time", "set:tz", "set:dense", "4"});
+    const bool phase2Ok =
+        contains(phase2, {"Time Format: RELATIVE", "Time Zone:   UTC", "Dense Mode:  ON", "just now",
+                          "(not set; prompted on lock)"}) == 1 &&
+        phase2.find("1234") == std::string::npos &&
+        glia::core::State::get("tui_time_format") == "relative" &&
+        glia::core::State::get("tui_timezone") == "utc" &&
+        glia::core::State::get("tui_dense_mode") == "1";
+    glia::core::State::set("tui_time_format", savedFmt);
+    glia::core::State::set("tui_timezone", savedTz);
+    glia::core::State::set("tui_dense_mode", savedDense);
+    std::cout << "tui_phase2_settings_persist = " << (phase2Ok ? 1 : 0) << std::endl;
+
+    // Phase 3: built-in changelog, persistent bookmarks, and real macro recording/replay
+    const std::string savedBmk = glia::core::State::get("tui_bookmarks", "");
+    glia::core::State::set("tui_bookmarks", "");
+    const std::string phase3 = dashboard({"7", "B", "1", "m", "7", "m", "1", "M", "bmk:6", "unbmk:6", "3"});
+    const bool phase3Ok =
+        contains(phase3, {"QuantaGlia Changelog", "Bookmarked current view", "Macro stopped (1 steps)",
+                          "Replaying macro (1 steps)", "Opened bookmark", "Removed bookmark"}) == 1;
+    glia::core::State::set("tui_bookmarks", savedBmk);
+    std::cout << "tui_phase3_real_features = " << (phase3Ok ? 1 : 0) << std::endl;
+
+    // Phase 4: Plugins page reduced to Installed Commands (Option B)
+    const std::string phase4 = dashboard({"6"});
+    const bool phase4Ok = contains(phase4, {"Installed Commands", "about", "ACTIVE"}) == 1 &&
+                          phase4.find("Plugin Manager") == std::string::npos;
+    std::cout << "tui_phase4_commands_page = " << (phase4Ok ? 1 : 0) << std::endl;
+
+    // Phase 5: custom keymap loaded from config.yaml and UI strings loaded via CommandLoader
+    int phase5Ok = 0;
+    const std::filesystem::path keyDir = glia::util::createPrivateDirectory("glia_sdd_keymap_");
+    if (!keyDir.empty()) {
+        const std::filesystem::path prevCwd = std::filesystem::current_path();
+        std::ofstream cfgOut(keyDir / "config.yaml");
+        cfgOut << "keymap: Z=view_workspace\n";
+        cfgOut.close();
+        std::filesystem::current_path(keyDir);
+        const std::string mappedOut = dashboard({"Z"});
+        std::filesystem::current_path(prevCwd);
+        auto globals = glia::app::CommandLoader::loadGlobals(glia::util::findRulesXml());
+        const bool stringsOk = globals.uiStrings.count("app_name") > 0 && globals.uiStrings.count("tui_header") > 0;
+        if (contains(mappedOut, {"--- Workspace Nodes Status ---"}) == 1 && stringsOk) phase5Ok = 1;
+        std::error_code ec;
+        std::filesystem::remove_all(keyDir, ec);
+    }
+    std::cout << "tui_phase5_cleanup_verified = " << phase5Ok << std::endl;
 }

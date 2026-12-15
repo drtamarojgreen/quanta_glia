@@ -8,22 +8,6 @@
 
 namespace glia::app {
 
-class Widget {
-public:
-    virtual ~Widget() = default;
-    virtual void render() = 0;
-    virtual std::string title() const = 0;
-};
-
-class WindowManager {
-public:
-    void addWidget(std::shared_ptr<Widget> w);
-    void clear();
-    void renderAll();
-private:
-    std::vector<std::shared_ptr<Widget>> m_widgets;
-};
-
 // Each color is the parameters of an SGR escape sequence. Nothing is told by color alone:
 // severities and tabs have text too.
 struct Theme {

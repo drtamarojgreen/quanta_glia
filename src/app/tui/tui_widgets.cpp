@@ -5,22 +5,6 @@
 
 namespace glia::app {
 
-void WindowManager::addWidget(std::shared_ptr<Widget> w) {
-    m_widgets.push_back(w);
-}
-
-void WindowManager::clear() {
-    m_widgets.clear();
-}
-
-void WindowManager::renderAll() {
-    for (auto& w : m_widgets) {
-        std::cout << "--- " << w->title() << " ---\n";
-        w->render();
-        std::cout << "\n";
-    }
-}
-
 std::string Style::paint(const std::string Theme::*color, const std::string& text) const {
     if (!theme) return text;
     return "\033[" + theme->*color + "m" + text + "\033[0m";

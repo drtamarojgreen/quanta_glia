@@ -59,7 +59,6 @@ private:
     std::unique_ptr<KeyMapper> m_keyMapper;
     std::unique_ptr<UndoRedoManager> m_undoRedo;
     std::unique_ptr<MacroRecorder> m_macro;
-    std::unique_ptr<WindowManager> m_windowManager;
     std::unique_ptr<ContainerWorkspace> m_container;
     DiffViewer m_diff;
     std::unique_ptr<Screen> m_screen;

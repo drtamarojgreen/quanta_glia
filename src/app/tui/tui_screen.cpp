@@ -4,13 +4,38 @@
 #include "../../util/string_utils.h"
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <iostream>
 #include <sstream>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
+#define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004
+#endif
+#ifndef DISABLE_NEWLINE_AUTO_RETURN
+#define DISABLE_NEWLINE_AUTO_RETURN 0x0008
+#endif
+#ifndef ENABLE_QUICK_EDIT_MODE
+#define ENABLE_QUICK_EDIT_MODE 0x0040
+#endif
+#ifndef ENABLE_EXTENDED_FLAGS
+#define ENABLE_EXTENDED_FLAGS 0x0080
+#endif
+#ifndef ENABLE_VIRTUAL_TERMINAL_INPUT
+#define ENABLE_VIRTUAL_TERMINAL_INPUT 0x0200
+#endif
+#else
 #include <sys/ioctl.h>
 #include <sys/select.h>
 #include <termios.h>
@@ -38,61 +63,198 @@ struct Size {
     int columns = 80;
 };
 
-// The Windows console has no termios, so glia reads lines there and none of this is used.
-bool findTerminal() {
+constexpr char kMouseOn[] = "\033[?1000h\033[?1006h";
+constexpr char kMouseOff[] = "\033[?1006l\033[?1000l";
+
 #ifdef _WIN32
-    return false;
-#else
-    const char* term = std::getenv("TERM");
-    return isatty(STDIN_FILENO) && isatty(STDOUT_FILENO) && term && *term && std::string(term) != "dumb";
-#endif
+bool findTerminal() {
+    HANDLE inH = GetStdHandle(STD_INPUT_HANDLE);
+    HANDLE outH = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (inH == INVALID_HANDLE_VALUE || outH == INVALID_HANDLE_VALUE || !inH || !outH) return false;
+    DWORD inMode = 0;
+    DWORD outMode = 0;
+    if (!GetConsoleMode(inH, &inMode) || !GetConsoleMode(outH, &outMode)) return false;
+    const DWORD vtOut = outMode | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+    if (!SetConsoleMode(outH, vtOut)) return false;
+    SetConsoleMode(outH, outMode);
+    return true;
 }
 
 Size terminalSize() {
     Size size;
-#ifndef _WIN32
+    HANDLE outH = GetStdHandle(STD_OUTPUT_HANDLE);
+    CONSOLE_SCREEN_BUFFER_INFO info{};
+    if (outH != INVALID_HANDLE_VALUE && GetConsoleScreenBufferInfo(outH, &info)) {
+        const int rows = info.srWindow.Bottom - info.srWindow.Top + 1;
+        const int cols = info.srWindow.Right - info.srWindow.Left + 1;
+        if (rows > 0 && cols > 0) {
+            size.rows = rows;
+            size.columns = cols;
+        }
+    }
+    return size;
+}
+
+std::deque<unsigned char> winInputQueue;
+DWORD winPrevButtons = 0;
+
+void enqueueWinText(const std::string& seq) {
+    for (unsigned char ch : seq) winInputQueue.push_back(ch);
+}
+
+bool pumpWinInput(int timeoutMs) {
+    if (!winInputQueue.empty()) return true;
+    HANDLE inH = GetStdHandle(STD_INPUT_HANDLE);
+    if (inH == INVALID_HANDLE_VALUE || !inH) return false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max(0, timeoutMs));
+    while (true) {
+        DWORD waitMs = 0;
+        if (timeoutMs > 0) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= deadline) return false;
+            waitMs = static_cast<DWORD>(std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
+        }
+        if (WaitForSingleObject(inH, waitMs) != WAIT_OBJECT_0) return false;
+        DWORD count = 0;
+        if (!GetNumberOfConsoleInputEvents(inH, &count) || count == 0) return false;
+        INPUT_RECORD rec{};
+        DWORD readCount = 0;
+        if (!ReadConsoleInputA(inH, &rec, 1, &readCount) || readCount == 0) return false;
+        if (rec.EventType == WINDOW_BUFFER_SIZE_EVENT) return false;
+        if (rec.EventType == KEY_EVENT && rec.Event.KeyEvent.bKeyDown) {
+            const unsigned char ch = static_cast<unsigned char>(rec.Event.KeyEvent.uChar.AsciiChar);
+            if (ch != 0) {
+                const int reps = std::max(1, static_cast<int>(rec.Event.KeyEvent.wRepeatCount));
+                for (int i = 0; i < reps; ++i) winInputQueue.push_back(ch);
+            }
+        } else if (rec.EventType == MOUSE_EVENT) {
+            const auto& mouse = rec.Event.MouseEvent;
+            const int col = mouse.dwMousePosition.X + 1;
+            const int row = mouse.dwMousePosition.Y + 1;
+            if (mouse.dwEventFlags & MOUSE_WHEELED) {
+                const short delta = static_cast<short>(HIWORD(mouse.dwButtonState));
+                const int btn = delta > 0 ? 64 : 65;
+                enqueueWinText("\033[<" + std::to_string(btn) + ";" + std::to_string(col) + ";" + std::to_string(row) + "M");
+            } else if (mouse.dwEventFlags == 0) {
+                const bool wasDown = (winPrevButtons & FROM_LEFT_1ST_BUTTON_PRESSED) != 0;
+                const bool isDown = (mouse.dwButtonState & FROM_LEFT_1ST_BUTTON_PRESSED) != 0;
+                if (wasDown && !isDown) {
+                    enqueueWinText("\033[<0;" + std::to_string(col) + ";" + std::to_string(row) + "m");
+                }
+                winPrevButtons = mouse.dwButtonState;
+            }
+        }
+        if (!winInputQueue.empty()) return true;
+        if (timeoutMs == 0) return false;
+    }
+}
+
+bool inputPending(int timeoutMs = 0) {
+    const bool ready = pumpWinInput(timeoutMs);
+    return ready;
+}
+
+int readByte(int timeoutMs) {
+    if (!pumpWinInput(timeoutMs)) return kTimedOut;
+    const unsigned char byte = winInputQueue.front();
+    winInputQueue.pop_front();
+    return byte;
+}
+
+DWORD savedWinInMode = 0;
+DWORD savedWinOutMode = 0;
+UINT savedWinOutCP = 0;
+bool winModesSaved = false;
+
+void restoreTerminal() {
+    if (!winModesSaved) return;
+    HANDLE inH = GetStdHandle(STD_INPUT_HANDLE);
+    HANDLE outH = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (outH != INVALID_HANDLE_VALUE && outH) {
+        DWORD written = 0;
+        WriteFile(outH, kMouseOff, static_cast<DWORD>(sizeof(kMouseOff) - 1), &written, nullptr);
+        SetConsoleMode(outH, savedWinOutMode);
+    }
+    if (inH != INVALID_HANDLE_VALUE && inH) SetConsoleMode(inH, savedWinInMode);
+    if (savedWinOutCP != 0) SetConsoleOutputCP(savedWinOutCP);
+    winModesSaved = false;
+}
+
+void restoreAndDie(int signal) {
+    restoreTerminal();
+    std::signal(signal, SIG_DFL);
+    std::raise(signal);
+}
+
+class RawTerminal {
+public:
+    RawTerminal() {
+        if (depth++ > 0) return;
+        HANDLE inH = GetStdHandle(STD_INPUT_HANDLE);
+        HANDLE outH = GetStdHandle(STD_OUTPUT_HANDLE);
+        if (inH == INVALID_HANDLE_VALUE || outH == INVALID_HANDLE_VALUE || !inH || !outH) return;
+        if (!GetConsoleMode(inH, &savedWinInMode) || !GetConsoleMode(outH, &savedWinOutMode)) return;
+        savedWinOutCP = GetConsoleOutputCP();
+        winModesSaved = true;
+        winPrevButtons = 0;
+        m_terminate = std::signal(SIGTERM, restoreAndDie);
+        SetConsoleOutputCP(CP_UTF8);
+        SetConsoleMode(outH, savedWinOutMode | ENABLE_VIRTUAL_TERMINAL_PROCESSING | DISABLE_NEWLINE_AUTO_RETURN);
+        const DWORD rawIn = (savedWinInMode & ~(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT | ENABLE_QUICK_EDIT_MODE))
+                            | ENABLE_VIRTUAL_TERMINAL_INPUT | ENABLE_WINDOW_INPUT | ENABLE_MOUSE_INPUT | ENABLE_EXTENDED_FLAGS;
+        SetConsoleMode(inH, rawIn);
+        std::cout << kMouseOn << std::flush;
+    }
+    ~RawTerminal() {
+        if (--depth > 0) return;
+        std::cout << std::flush;
+        restoreTerminal();
+        std::signal(SIGTERM, m_terminate);
+    }
+    RawTerminal(const RawTerminal&) = delete;
+    RawTerminal& operator=(const RawTerminal&) = delete;
+
+private:
+    static int depth;
+    void (*m_terminate)(int) = SIG_DFL;
+};
+int RawTerminal::depth = 0;
+#else
+bool findTerminal() {
+    const char* term = std::getenv("TERM");
+    return isatty(STDIN_FILENO) && isatty(STDOUT_FILENO) && term && *term && std::string(term) != "dumb";
+}
+
+Size terminalSize() {
+    Size size;
     winsize window{};
     if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &window) == 0 && window.ws_row > 0 && window.ws_col > 0) {
         size.rows = window.ws_row;
         size.columns = window.ws_col;
     }
-#endif
     return size;
 }
 
 // Whether there is something to read within the time.
 bool inputPending(int timeoutMs = 0) {
-#ifdef _WIN32
-    static_cast<void>(timeoutMs);
-    return false;
-#else
     fd_set set;
     FD_ZERO(&set);
     FD_SET(STDIN_FILENO, &set);
     timeval timeout{timeoutMs / 1000, (timeoutMs % 1000) * 1000};
     return select(STDIN_FILENO + 1, &set, nullptr, nullptr, &timeout) > 0;
-#endif
 }
 
 int readByte(int timeoutMs) {
     if (!inputPending(timeoutMs)) return kTimedOut;
     unsigned char byte = 0;
-#ifndef _WIN32
     if (::read(STDIN_FILENO, &byte, 1) == 1) return byte;
-#endif
     return kEndOfInput;
 }
 
-#ifdef _WIN32
-void restoreTerminal() {}
-class RawTerminal {};
-#else
 // Being interrupted by this ends the wait in readByte, so that a resize is drawn at once.
 void noteResize(int) {}
 
 termios savedTerminal;
-constexpr char kMouseOn[] = "\033[?1000h\033[?1006h";
-constexpr char kMouseOff[] = "\033[?1006l\033[?1000l";
 
 void restoreTerminal() {
     const auto written = ::write(STDOUT_FILENO, kMouseOff, sizeof(kMouseOff) - 1);
@@ -998,6 +1160,18 @@ bool Screen::confirm(const std::string& question, const std::string& title, cons
 
 void Screen::leave() {
     if (interactive) std::cout << "\033[0m\033[2J\033[H" << std::flush;
+}
+
+void Screen::scrollBy(int delta) {
+    scroll() = std::max(0, scroll() + delta);
+}
+
+void Screen::scrollToTop() {
+    scroll() = 0;
+}
+
+void Screen::scrollToBottom() {
+    scroll() = 1000000;
 }
 
 void Screen::pause(const std::string& prompt) {

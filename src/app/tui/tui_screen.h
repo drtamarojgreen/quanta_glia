@@ -124,6 +124,9 @@ public:
     // Clears the screen for a command that prints its own output, then waits to come back.
     void leave();
     void pause(const std::string& prompt);
+    void scrollBy(int delta);
+    void scrollToTop();
+    void scrollToBottom();
 
 private:
     enum class Modal { None, Field };

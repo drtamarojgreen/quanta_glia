@@ -10,7 +10,6 @@
 #include "annotate/annotator.h"
 #include "app/tui/tui_core.h"
 #include "app/tui/tui_input.h"
-#include "app/tui/tui_widgets.h"
 #include "cli/cli.h"
 #include "curate/curator.h"
 #include "platform/platform.h"
@@ -32,12 +31,6 @@ public:
 private:
     std::ostringstream m_out;
     std::streambuf* m_old;
-};
-
-class TestWidget : public app::Widget {
-public:
-    void render() override { std::cout << "widget body"; }
-    std::string title() const override { return "Widget Title"; }
 };
 
 void test_curator_groups_repositories_by_tag() {
@@ -116,23 +109,6 @@ void test_platform_helpers() {
     std::cout << "test_platform_helpers passed." << std::endl;
 }
 
-void test_window_manager_renders_widgets() {
-    app::WindowManager manager;
-    manager.addWidget(std::make_shared<TestWidget>());
-    {
-        CaptureCout out;
-        manager.renderAll();
-        assert(out.text() == "--- Widget Title ---\nwidget body\n");
-    }
-    manager.clear();
-    {
-        CaptureCout out;
-        manager.renderAll();
-        assert(out.text().empty());
-    }
-    std::cout << "test_window_manager_renders_widgets passed." << std::endl;
-}
-
 void test_macro_recorder_only_records_while_active() {
     app::MacroRecorder macro;
     macro.record("ignored");
@@ -192,7 +168,6 @@ int main() {
     test_trigger_suggests_after_repeated_failures();
     test_pruner_decisions_and_actions();
     test_platform_helpers();
-    test_window_manager_renders_widgets();
     test_macro_recorder_only_records_while_active();
     test_key_mapper_can_be_remapped();
     test_argument_parser_options_and_aliases();

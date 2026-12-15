@@ -20,7 +20,10 @@ public:
     std::vector<std::string> searchPaths;
     int maxDepth;
     int maxLinesPerFile;
+    double alertHealthMin;
+    int alertFailureLimit;
     std::vector<std::string> targetTopics;
+    std::map<std::string, std::string> keyBindings;
 };
 
 } // namespace glia::config
