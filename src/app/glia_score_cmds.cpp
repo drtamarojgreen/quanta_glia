@@ -35,20 +35,22 @@ double parseParamDouble(const std::map<std::string, std::string>& params, const 
 }
 }
 
-int countViolations(const RuleGlobals& globals, const std::vector<std::pair<std::string, std::regex>>& violations, glia::util::Bypass& bypass) {
+int countViolations(const RuleGlobals& globals, const std::vector<std::pair<std::string, std::regex>>& violations, glia::util::Bypass& bypass, const std::atomic<bool>* cancel = nullptr) {
     int totalViolations = 0;
     std::string root = glia::util::findRepoRoot();
     glia::util::forEachSourceFile(root, globals.ignoredDirs, globals.extensions, true, [&](const fs::path& filePath) {
+        if (cancel && cancel->load()) return;
         std::ifstream file(filePath);
         if (!file.is_open()) return;
         std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 
         for (const auto& [name, regex] : violations) {
+            if (cancel && cancel->load()) return;
             for (const auto& v : glia::util::findViolations(name, content, regex)) {
                 if (!bypass.covers(name, filePath, v.snippet)) totalViolations++;
             }
         }
-    });
+    }, 512 * 1024, 50000, cancel);
     return totalViolations;
 }
 
@@ -88,7 +90,7 @@ glia::core::CommandResult RestrictionsCommand::execute(const std::vector<std::st
             totalViolations == 0 ? "Restrictions met" : "Structural violations detected"};
 }
 
-ScoreResult ScoreCommand::compute() const {
+ScoreResult ScoreCommand::compute(const std::atomic<bool>* cancel) const {
     std::string rulesPath = glia::util::findRulesXml();
     auto globals = CommandLoader::loadGlobals(rulesPath);
     auto allCommands = CommandLoader::loadFromXml(rulesPath);
@@ -97,7 +99,9 @@ ScoreResult ScoreCommand::compute() const {
     std::string root = glia::util::findRepoRoot();
     std::vector<fs::path> scanDirs = {fs::path(root) / "src", fs::path(root) / "include"};
     for (const auto& dir : scanDirs) {
+        if (cancel && cancel->load()) break;
         glia::util::forEachSourceFile(dir, globals.ignoredDirs, globals.extensions, false, [&](const fs::path& filePath) {
+            if (cancel && cancel->load()) return;
             std::ifstream file(filePath);
             std::string line;
             while (std::getline(file, line)) {
@@ -106,7 +110,7 @@ ScoreResult ScoreCommand::compute() const {
                 if (t.find("//") == 0 || t.find("/*") == 0) continue;
                 signal++;
             }
-        });
+        }, 512 * 1024, 50000, cancel);
     }
 
     // 2. Violations Calculation
@@ -130,7 +134,7 @@ ScoreResult ScoreCommand::compute() const {
         }
     }
     auto bypass = glia::util::Bypass::load(root);
-    int violations = countViolations(globals, violationPatterns, bypass);
+    int violations = countViolations(globals, violationPatterns, bypass, cancel);
 
     // 3. Noise Calculation (Commands + Violations weight)
     double noise = static_cast<double>(allCommands.size()) + (violations * 2.0);

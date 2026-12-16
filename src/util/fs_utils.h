@@ -1,11 +1,16 @@
 #ifndef GLIA_UTIL_FS_UTILS_H
 #define GLIA_UTIL_FS_UTILS_H
+#include <atomic>
 #include <cstdlib>
 #include <filesystem>
 #include <random>
 #include <string>
 #include <system_error>
 #include <vector>
+
+#ifdef _WIN32
+extern "C" __declspec(dllimport) unsigned long __stdcall GetFileAttributesW(const wchar_t*);
+#endif
 
 namespace glia::util {
     namespace fs = std::filesystem;
@@ -38,14 +43,16 @@ namespace glia::util {
                                   bool skipWorkspace,
                                   Callback&& onFile,
                                   uintmax_t maxFileBytes = 512 * 1024,
-                                  size_t maxEntries = 50000) {
+                                  size_t maxEntries = 50000,
+                                  const std::atomic<bool>* cancel = nullptr) {
         std::error_code ec;
         if (!fs::is_directory(root, ec)) return;
         const fs::path workspaceDir = root / "workspace";
         auto isIgnoredName = [&](const std::string& name) {
             if (name.empty()) return false;
             if (name[0] == '.') return true;
-            if (name == "build" || name == "node_modules") return true;
+            if (name == "build" || name == "node_modules" || name == "AppData" ||
+                name == "OneDrive" || name == "venv" || name == "__pycache__") return true;
             for (const auto& dir : ignoredDirs) {
                 if (!dir.empty() && name == dir) return true;
             }
@@ -63,11 +70,20 @@ namespace glia::util {
         fs::recursive_directory_iterator end;
         size_t visited = 0;
         while (!ec && it != end && visited < maxEntries) {
+            if (cancel && cancel->load()) return;
             ++visited;
             const fs::path current = it->path();
             std::error_code entryEc;
-            const bool isSym = it->is_symlink(entryEc);
-            if (entryEc || isSym) {
+            bool isReparse = it->is_symlink(entryEc);
+#ifdef _WIN32
+            if (!isReparse && !entryEc) {
+                const unsigned long attrs = GetFileAttributesW(current.wstring().c_str());
+                if (attrs != 0xFFFFFFFFUL && (attrs & 0x0400UL) != 0UL) {
+                    isReparse = true;
+                }
+            }
+#endif
+            if (entryEc || isReparse) {
                 it.disable_recursion_pending();
                 it.increment(ec);
                 continue;

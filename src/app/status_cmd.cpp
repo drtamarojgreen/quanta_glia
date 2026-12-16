@@ -15,6 +15,8 @@
 #include <functional>
 #include <vector>
 #include <algorithm>
+#include <atomic>
+#include <future>
 #include <iomanip>
 #include <limits>
 #include <chrono>
@@ -839,7 +841,7 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
 
     const auto onIdle = [&] {
         bool updated = false;
-        if (m_planning->liveSync() && m_planning->isDirty() &&
+        if (m_planning->liveSync() && m_planning->isDirty() && m_planning->conflicts().empty() &&
             PlanningEditor::nowEpochMs() - lastEditMs >= 180) {
             if (m_planning->flushToDisk("human", "live edit")) updated = true;
         }
@@ -958,6 +960,7 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
     };
 
     while (true) {
+        auto raw = m_screen->hold();
         m_planning->syncFromDisk();
         const std::string key = next.empty() ? m_screen->ask(buildFrame(), "Plan", buildFrame, onIdle, 80) : next;
         next.clear();
@@ -1159,8 +1162,44 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
         if (m_context.healthHistory.size() > 20) m_context.healthHistory.erase(m_context.healthHistory.begin());
         State::set("tui_health_history", serializeHealthHistory(m_context.healthHistory));
     };
-    health = calculateHealth();
-    recordHealth(health);
+
+    std::atomic<bool> cancelHealth{false};
+    std::future<double> pendingHealth;
+    struct HealthGuard {
+        std::atomic<bool>& flag;
+        std::future<double>& fut;
+        ~HealthGuard() {
+            flag.store(true);
+            if (fut.valid()) fut.wait();
+        }
+    } healthGuard{cancelHealth, pendingHealth};
+
+    if (m_screen->interactive) {
+        health = -1.0;
+        auto* scoreCmd = m_registry ? dynamic_cast<ScoreCommand*>(m_registry->getCommand("score")) : nullptr;
+        if (scoreCmd) {
+            pendingHealth = std::async(std::launch::async, [scoreCmd, &cancelHealth]() {
+                double score = -1.0;
+                try {
+                    score = scoreCmd->compute(&cancelHealth).healthIndex;
+                } catch (const std::exception&) {
+                    score = -1.0;
+                }
+                return score;
+            });
+        }
+    } else {
+        health = calculateHealth();
+        recordHealth(health);
+    }
+
+    auto pollPendingHealth = [&]() {
+        if (!pendingHealth.valid()) return false;
+        if (pendingHealth.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) return false;
+        health = pendingHealth.get();
+        recordHealth(health);
+        return true;
+    };
 
     std::string pending;  // a feature picked in the navigation bar of another page
     std::deque<std::string> replayQueue;
@@ -1418,7 +1457,8 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
             };
             const Frame frame = mainFrame();
             // The workspace takes too long to look at again for each step of a resize.
-            input = m_screen->ask(frame, "Glia", view == TuiView::Workspace ? std::function<Frame()>() : mainFrame);
+            input = m_screen->ask(frame, "Glia", view == TuiView::Workspace ? std::function<Frame()>() : mainFrame,
+                                  pollPendingHealth, pendingHealth.valid() ? 150 : 250);
         }
         const bool fromBar = startsWith(input, kNavPrefix);
         if (fromBar) input = input.substr(kNavPrefix.size());

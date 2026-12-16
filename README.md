@@ -59,11 +59,11 @@ Ensure you have the following installed on your system:
 
 ### ⚡ Running the Installer Script (From Any Location)
 
-The root installer scripts (`install.sh` and `install.ps1`) handle the entire setup automatically:
+The root installer scripts (`install.sh` for Linux/macOS/WSL/Git Bash and `install.ps1` for cross-platform PowerShell on Windows/Linux/macOS) handle the entire setup automatically:
 1. Locate an existing local checkout (or clone QuantaGlia into a temporary directory if run outside a checkout).
-2. Compile the release `glia` binary (statically linked under MinGW on Windows so it runs in any terminal).
-3. Install `glia` to `$HOME/.local/bin` (Linux/macOS) or `%USERPROFILE%\.glia\bin` (Windows) and install `data/rules.xml` to `~/.glia/rules.xml`.
-4. Add the install directory to your `PATH` and run a smoke check (`glia about` and `glia help`).
+2. Auto-detect the available C++17 toolchain (Visual Studio, Ninja, MinGW-w64 Makefiles, or GNU Make) and compile the release `glia` binary (statically linked under MinGW on Windows so it runs in any terminal).
+3. Install `glia` / `glia.exe` to `$HOME/.local/bin` (Linux/macOS) or `%USERPROFILE%\.glia\bin` (Windows) and install `data/rules.xml` to `~/.glia/rules.xml`.
+4. Add the install directory to your `PATH` and run smoke checks (`glia about`, `glia help`, `glia plan status`, and `glia status`).
 
 #### Remote One-Line Install (No Clone Required)
 
@@ -222,14 +222,31 @@ Run the automated installation script from anywhere. It compiles a standalone `g
 
 ---
 
-### 🔍 3. Verifying the Installation
+### 🔍 3. Verifying the Installation & Running the TUI
 
-To confirm that `glia` is installed correctly and is accessible from any terminal, open a new shell window (or stay in the same PowerShell window) and run:
+To confirm that `glia` is installed correctly and is accessible from any terminal, open a shell (on Windows, **Windows Terminal** with PowerShell is recommended for full Virtual Terminal mouse, 256-color, and UTF-8 support) and run:
 
 ```bash
 glia --help
 ```
-If configured correctly, this will display the available QuantaGlia commands and the dashboard's keys. `glia COMMAND --help` shows a command's arguments without running it.
+
+If configured correctly, this displays the available QuantaGlia commands and the dashboard's keys. `glia COMMAND --help` shows a command's arguments without running it.
+
+#### Running the Interactive TUI & Testing the Planning Panel
+
+1. **Launch the TUI** (Windows Terminal / PowerShell, Linux, macOS, or WSL):
+   ```bash
+   glia
+   ```
+   *(Equivalent to `glia status`. On Windows, run from Windows Terminal, PowerShell, or Command Prompt — if using Git Bash `mintty`, run `winpty glia`. Use the mouse or Left/Right arrows + `Enter` to navigate the top bar, Up/Down arrows or the scroll wheel to scroll, `T` to switch themes, `H` for the full key cheat sheet, and `Q` to quit.)*
+2. **Open the Shared Planning Panel:** Press **`0`** (or click **`0 Plan`**). By default it opens `~/.glia/workflow/workflow.md` outside your repository, with lock-free presence and activity metadata stored under `~/.glia/collab/<hash>/`.
+3. **Edit live in place:** Press **`i`** (or click any line) to enter multi-line edit mode (`Enter` splits lines, arrows/`Home`/`End`/`PgUp`/`PgDn` move, `Ctrl+S` saves immediately, `Ctrl+Z`/`Ctrl+Y` undo/redo, `Esc` returns to view mode).
+4. **Test real-time concurrent human + agent editing:** Keep the Planning panel open in Terminal 1, and in a second terminal window run:
+   ```bash
+   glia plan append --actor=agent --note="co-authoring" --text="- [ ] Concurrent agent task"
+   glia plan cursor --line=5 --actor=agent --note="reviewing line 5"
+   ```
+   Terminal 1 merges and displays the agent's line (`A`, yellow) and live cursor (`>A`) alongside your edits (`H`, blue) automatically within ~80ms with zero lockfiles. If both sides edit the same line concurrently, both edits stay clean and color-coded inline (`H!` blue for human, `A!` orange for agent — no `<<<<<<<` conflict markers), and you can optionally click or type `c:human`, `c:agent`, or `c:both`.
 
 ---
 
@@ -370,9 +387,9 @@ Run `glia` without arguments to open the dashboard. In Linux, macOS, and Windows
 
 - **Real-time lock-free sync:** Human edits flush atomically and external agent updates (whether via `glia plan` or direct edits to `workflow.md`) merge automatically every 80ms using a 3-way LCS line merge that shifts the human cursor accurately — zero lockfiles are created.
 - **In-place multi-line editing:** Press `i` (or click any line) to edit directly with arrows, Enter, Backspace/Delete, `Ctrl+S`, `Ctrl+Z`/`Ctrl+Y`, and `Esc`. In scripts or plain mode, use `set:N:TEXT`, `ins:N:TEXT`, `add:TEXT`, `del:N`, `w`, `r`, `a`, and `file:PATH`.
-- **Conflict protection:** If both human and agent edit the exact same line concurrently, explicit conflict hunks are shown with one-step resolution buttons (`c:human`, `c:agent`, `c:both`):
+- **Color-coded concurrent edits (no `<<<<<<<` markers):** Human edits are color-coded in blue (`H`), agent edits in yellow (`A` / `>A`), and if both edit the exact same line simultaneously, both versions stay clean and readable inline (`H!` blue for human, `A!` orange for agent) with one-step `c:human`, `c:agent`, or `c:both` buttons:
 
-![Shared Planning Panel conflict resolution: overlapping line 1 edit marked with conflict hunks and Keep Human, Keep Agent, and Keep Both buttons](images/planning-conflict.png)
+![Shared Planning Panel overlapping edits: human line color-coded in blue (H!) and concurrent agent line in orange (A!) without conflict markers, with Keep Human, Keep Agent, and Keep Both buttons](images/planning-conflict.png)
 
 Agents can participate directly from the shell with `glia plan`:
 

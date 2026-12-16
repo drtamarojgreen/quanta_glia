@@ -447,7 +447,22 @@ main() {
         BUILD_DIR="${WORK_DIR}/build"
         mkdir -p "$BUILD_DIR"
 
-        cmake -S "$RESOLVED_SRC" -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release
+        if ! cmake -S "$RESOLVED_SRC" -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release; then
+            CONFIGURED=0
+            if is_windows_shell; then
+                for gen in "Ninja" "MinGW Makefiles" "MSYS Makefiles" "Unix Makefiles"; do
+                    warn "Retrying CMake configuration with generator '${gen}'..."
+                    rm -rf "$BUILD_DIR"
+                    mkdir -p "$BUILD_DIR"
+                    if cmake -G "$gen" -S "$RESOLVED_SRC" -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release; then
+                        ok "Configured CMake with generator '${gen}'"
+                        CONFIGURED=1
+                        break
+                    fi
+                done
+            fi
+            [ "$CONFIGURED" -eq 1 ] || die "CMake configuration failed. Ensure a C++17 toolchain (g++, clang++, MinGW-w64, or Visual Studio) is installed."
+        fi
         if is_windows_shell && grep -Eq 'CMAKE_CXX_COMPILER:FILEPATH=.*(g\+\+|c\+\+)(\.exe)?$' "${BUILD_DIR}/CMakeCache.txt" 2>/dev/null; then
             if ! grep -Eq 'CMAKE_GENERATOR:INTERNAL=Visual Studio' "${BUILD_DIR}/CMakeCache.txt" 2>/dev/null; then
                 cmake -S "$RESOLVED_SRC" -B "$BUILD_DIR" \
@@ -557,15 +572,21 @@ main() {
         die "Installed binary failed smoke test ('glia about')."
     (cd "$SMOKE_DIR" && GLIA_HOME="$GLIA_HOME_DIR" "$DEST_BIN" help >/dev/null) ||
         die "Installed binary failed smoke test ('glia help')."
+    (cd "$SMOKE_DIR" && GLIA_HOME="$GLIA_HOME_DIR" "$DEST_BIN" plan status >/dev/null) ||
+        die "Installed binary failed smoke test ('glia plan status')."
+    (cd "$SMOKE_DIR" && printf 'q\n' | GLIA_HOME="$GLIA_HOME_DIR" "$DEST_BIN" status >/dev/null) ||
+        die "Installed binary failed smoke test ('glia status')."
 
     ok "Verified executable: $(printf '%s' "$ABOUT_OUT" | head -n 1)"
 
     printf '\n%s====================================================%s\n' "$C_GREEN" "$C_NC"
     printf '%s   QuantaGlia is installed and ready to run!        %s\n' "$C_GREEN" "$C_NC"
     printf '%s====================================================%s\n' "$C_GREEN" "$C_NC"
-    printf 'Binary: %s\n' "$DEST_BIN"
-    printf 'Rules:  %s/rules.xml\n' "$GLIA_HOME_DIR"
-    printf 'Try:    glia help\n\n'
+    printf 'Binary:  %s\n' "$DEST_BIN"
+    printf 'Rules:   %s/rules.xml\n' "$GLIA_HOME_DIR"
+    printf 'Run TUI: glia              (press 0 for the Planning panel, H for keys, Q to quit)\n'
+    printf 'Agent:   glia plan status  (edit ~/.glia/workflow/workflow.md concurrently)\n'
+    printf 'Help:    glia --help\n\n'
 }
 
 main "$@"

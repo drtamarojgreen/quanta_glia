@@ -1,14 +1,15 @@
 # ==============================================================================
-# QuantaGlia Standalone Installer (Windows PowerShell)
+# QuantaGlia Standalone Installer (Cross-Platform PowerShell: Windows, Linux, macOS)
 #
-# Installs the `glia.exe` binary and its rules.xml from any directory, either
-# from an existing local checkout or by automatically cloning QuantaGlia.
+# Installs the `glia` / `glia.exe` binary and its rules.xml from any directory,
+# either from an existing local checkout or by automatically cloning QuantaGlia.
 #
-# Quick install from anywhere (PowerShell):
+# Quick install from anywhere (Windows PowerShell / pwsh):
 #   irm https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.ps1 | iex
 #
 # Local install from any working directory:
 #   powershell -ExecutionPolicy Bypass -File C:\path\to\quanta_glia\install.ps1
+#   pwsh /path/to/quanta_glia/install.ps1
 # ==============================================================================
 
 [CmdletBinding()]
@@ -29,25 +30,29 @@ param(
 $ErrorActionPreference = "Stop"
 
 $DefaultRepoUrl = "https://github.com/drtamarojgreen/quanta_glia.git"
+$IsWindowsHost = ($env:OS -eq "Windows_NT") -or ($PSVersionTable.Platform -eq "Win32NT") -or (-not $PSVersionTable.Platform)
+$BinName = if ($IsWindowsHost) { "glia.exe" } else { "glia" }
+$DefaultBinSubpath = if ($IsWindowsHost) { ".glia\bin" } else { ".local/bin" }
 
 function Show-Usage {
     @"
-QuantaGlia (glia) Installer for Windows
+QuantaGlia (glia) Cross-Platform PowerShell Installer
 
 Usage:
   irm https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.ps1 | iex
   powershell -ExecutionPolicy Bypass -File install.ps1 [OPTIONS]
+  pwsh install.ps1 [OPTIONS]
 
 Options:
-  -BinDir DIR       Directory to install glia.exe (default: `$HOME\.glia\bin)
-  -Prefix DIR       Install prefix; sets BinDir to DIR\bin
-  -GliaHome DIR     Directory for glia data\rules.xml (default: `$env:GLIA_HOME or `$HOME\.glia)
+  -BinDir DIR       Directory to install $BinName (default: `$HOME/$DefaultBinSubpath)
+  -Prefix DIR       Install prefix; sets BinDir to DIR/bin
+  -GliaHome DIR     Directory for glia rules.xml and workflow data (default: `$env:GLIA_HOME or `$HOME/.glia)
   -SourceDir DIR    Build from a specific local quanta_glia checkout
   -RepoUrl URL      Git repository URL to clone (default: $DefaultRepoUrl)
   -Ref REF          Git branch, tag, or commit SHA to install
   -WithTests        Build and run sorrel_test verification suite before installing
-  -NoPath           Do not modify User PATH or current session PATH
-  -Uninstall        Remove the installed glia.exe binary from BinDir
+  -NoPath           Do not modify PATH
+  -Uninstall        Remove the installed $BinName binary from BinDir
   -Help             Show this help message
 
 Environment variables (useful with 'irm ... | iex'):
@@ -76,8 +81,8 @@ function Test-QuantaGliaRepo {
         return $false
     }
     return (Test-Path (Join-Path $CandidateDir "CMakeLists.txt")) -and
-           (Test-Path (Join-Path $CandidateDir "src\app\glia_main.cpp")) -and
-           (Test-Path (Join-Path $CandidateDir "data\rules.xml"))
+           (Test-Path (Join-Path $CandidateDir (Join-Path "src" (Join-Path "app" "glia_main.cpp")))) -and
+           (Test-Path (Join-Path $CandidateDir (Join-Path "data" "rules.xml")))
 }
 
 function Invoke-GitClone {
@@ -169,51 +174,114 @@ function Test-CMakeUsingMinGW {
     return $false
 }
 
+function Invoke-CMakeConfigure {
+    param(
+        [string]$SourcePath,
+        [string]$BuildPath
+    )
+
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & cmake -S $SourcePath -B $BuildPath -DCMAKE_BUILD_TYPE=Release 2>&1 | Out-Host
+        if ($LASTEXITCODE -eq 0) {
+            return $true
+        }
+
+        if ($IsWindowsHost) {
+            $generators = @()
+            if (Get-Command ninja -ErrorAction SilentlyContinue) {
+                $generators += "Ninja"
+            }
+            if ((Get-Command mingw32-make -ErrorAction SilentlyContinue) -and (Get-Command g++ -ErrorAction SilentlyContinue)) {
+                $generators += "MinGW Makefiles"
+            }
+            if ((Get-Command make -ErrorAction SilentlyContinue) -and (Get-Command g++ -ErrorAction SilentlyContinue)) {
+                $generators += "Unix Makefiles"
+            }
+
+            foreach ($gen in $generators) {
+                Write-Host "Retrying CMake configuration with generator '$gen'..." -ForegroundColor Yellow
+                if (Test-Path $BuildPath) {
+                    Remove-Item -Recurse -Force $BuildPath
+                }
+                New-Item -ItemType Directory -Path $BuildPath -Force | Out-Null
+                & cmake -G $gen -S $SourcePath -B $BuildPath -DCMAKE_BUILD_TYPE=Release 2>&1 | Out-Host
+                if ($LASTEXITCODE -eq 0) {
+                    Write-Host "[ok] Configured CMake with generator '$gen'" -ForegroundColor Green
+                    return $true
+                }
+            }
+        }
+        return $false
+    } finally {
+        $ErrorActionPreference = $prevPref
+    }
+}
+
 function Add-ToUserPath {
     param([string]$TargetBinDir)
 
-    $normalizedTarget = $TargetBinDir.Trim().TrimEnd('\')
+    $sep = [System.IO.Path]::PathSeparator
+    $trimChars = [char[]]@('\', '/')
+    $normalizedTarget = $TargetBinDir.Trim().TrimEnd($trimChars)
 
-    # Update persistent User PATH
-    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-    $existingEntries = @()
-    if (-not [string]::IsNullOrWhiteSpace($userPath)) {
-        $existingEntries = $userPath -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-    }
-
-    $alreadyInUserPath = $false
-    foreach ($entry in $existingEntries) {
-        if ($entry.Trim().TrimEnd('\').Equals($normalizedTarget, [System.StringComparison]::OrdinalIgnoreCase)) {
-            $alreadyInUserPath = $true
-            break
+    if ($IsWindowsHost) {
+        $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+        $existingEntries = @()
+        if (-not [string]::IsNullOrWhiteSpace($userPath)) {
+            $existingEntries = $userPath -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
         }
-    }
 
-    if ($alreadyInUserPath) {
-        Write-Host "[ok] '$TargetBinDir' is already in your User PATH" -ForegroundColor Green
+        $alreadyInUserPath = $false
+        foreach ($entry in $existingEntries) {
+            if ($entry.Trim().TrimEnd($trimChars).Equals($normalizedTarget, [System.StringComparison]::OrdinalIgnoreCase)) {
+                $alreadyInUserPath = $true
+                break
+            }
+        }
+
+        if ($alreadyInUserPath) {
+            Write-Host "[ok] '$TargetBinDir' is already in your User PATH" -ForegroundColor Green
+        } else {
+            $updatedEntries = @($existingEntries) + @($normalizedTarget)
+            $updatedUserPath = $updatedEntries -join ';'
+            [Environment]::SetEnvironmentVariable("Path", $updatedUserPath, "User")
+            Write-Host "[ok] Added '$TargetBinDir' to your User PATH" -ForegroundColor Green
+        }
     } else {
-        $updatedEntries = @($existingEntries) + @($normalizedTarget)
-        $newUserPath = $updatedEntries -join ';'
-        [Environment]::SetEnvironmentVariable("Path", $newUserPath, "User")
-        Write-Host "[ok] Added '$TargetBinDir' to your User PATH" -ForegroundColor Green
+        $shellName = if ($env:SHELL) { Split-Path -Leaf $env:SHELL } else { "sh" }
+        $rcTarget = switch ($shellName) {
+            "zsh"  { Join-Path $HOME ".zshrc" }
+            "bash" { Join-Path $HOME ".bashrc" }
+            default { Join-Path $HOME ".profile" }
+        }
+        $existingRc = if (Test-Path $rcTarget) { Get-Content -Path $rcTarget -Raw } else { "" }
+        if ($existingRc -and $existingRc.Contains($normalizedTarget)) {
+            Write-Host "[ok] PATH entry for '$TargetBinDir' already present in $rcTarget" -ForegroundColor Green
+        } else {
+            Add-Content -Path $rcTarget -Value "`n# Added by QuantaGlia installer`nexport PATH=`"${normalizedTarget}:`$PATH`""
+            Write-Host "[ok] Added '$TargetBinDir' to $rcTarget" -ForegroundColor Green
+        }
     }
 
     # Update current PowerShell session PATH so glia works immediately
     $sessionEntries = @()
-    if (-not [string]::IsNullOrWhiteSpace($env:Path)) {
-        $sessionEntries = $env:Path -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+    if (-not [string]::IsNullOrWhiteSpace($env:PATH)) {
+        $sessionEntries = $env:PATH -split [regex]::Escape([string]$sep) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
     }
 
+    $cmp = if ($IsWindowsHost) { [System.StringComparison]::OrdinalIgnoreCase } else { [System.StringComparison]::Ordinal }
     $alreadyInSessionPath = $false
     foreach ($entry in $sessionEntries) {
-        if ($entry.Trim().TrimEnd('\').Equals($normalizedTarget, [System.StringComparison]::OrdinalIgnoreCase)) {
+        if ($entry.Trim().TrimEnd($trimChars).Equals($normalizedTarget, $cmp)) {
             $alreadyInSessionPath = $true
             break
         }
     }
 
     if (-not $alreadyInSessionPath) {
-        $env:Path = "$normalizedTarget;$env:Path"
+        $env:PATH = "$normalizedTarget$sep$($env:PATH)"
         Write-Host "[ok] Added '$TargetBinDir' to the current session PATH" -ForegroundColor Green
     }
 }
@@ -232,7 +300,7 @@ function Invoke-GliaInstall {
         if (-not [string]::IsNullOrWhiteSpace($env:GLIA_BIN_DIR)) {
             $resolvedBinDir = $env:GLIA_BIN_DIR
         } else {
-            $resolvedBinDir = Join-Path $HOME ".glia\bin"
+            $resolvedBinDir = Join-Path $HOME $DefaultBinSubpath
         }
     }
     $resolvedBinDir = Expand-HomePath $resolvedBinDir
@@ -276,7 +344,7 @@ function Invoke-GliaInstall {
     $skipPath = $NoPath.IsPresent -or ($env:GLIA_NO_PATH -eq "1")
 
     if ($Uninstall) {
-        $installedExe = Join-Path $resolvedBinDir "glia.exe"
+        $installedExe = Join-Path $resolvedBinDir $BinName
         if (Test-Path $installedExe) {
             Remove-Item -Path $installedExe -Force
             Write-Host "[ok] Removed $installedExe" -ForegroundColor Green
@@ -287,8 +355,9 @@ function Invoke-GliaInstall {
         return
     }
 
+    $platformLabel = if ($IsWindowsHost) { "Windows" } else { "Unix/pwsh" }
     Write-Host "====================================================" -ForegroundColor Blue
-    Write-Host "          QuantaGlia (glia) Installer (Windows)     " -ForegroundColor Blue
+    Write-Host "     QuantaGlia (glia) Installer ($platformLabel)   " -ForegroundColor Blue
     Write-Host "====================================================" -ForegroundColor Blue
 
     $workDir = Join-Path ([System.IO.Path]::GetTempPath()) ("quanta_glia-install-" + [System.Guid]::NewGuid().ToString("N"))
@@ -355,14 +424,13 @@ function Invoke-GliaInstall {
 
         $env:GLIA_HOME = $resolvedGliaHome
 
-        & cmake -S $resolvedSource -B $buildDir -DCMAKE_BUILD_TYPE=Release
-        if ($LASTEXITCODE -ne 0) {
-            throw "CMake configuration failed. Ensure Visual Studio C++ Build Tools or MinGW-w64 is installed."
+        if (-not (Invoke-CMakeConfigure -SourcePath $resolvedSource -BuildPath $buildDir)) {
+            throw "CMake configuration failed. Ensure Visual Studio C++ Build Tools, MinGW-w64, or g++/clang++ is installed."
         }
 
-        # Ensure statically linked binary when building older refs with MinGW so glia.exe
+        # Ensure statically linked binary when building with MinGW on Windows so glia.exe
         # runs from any shell without requiring MinGW runtime DLLs in PATH.
-        if (Test-CMakeUsingMinGW $buildDir) {
+        if ($IsWindowsHost -and (Test-CMakeUsingMinGW $buildDir)) {
             & cmake -S $resolvedSource -B $buildDir "-DCMAKE_EXE_LINKER_FLAGS=-static -static-libgcc -static-libstdc++"
             if ($LASTEXITCODE -ne 0) {
                 throw "CMake reconfiguration for static MinGW linking failed."
@@ -432,11 +500,14 @@ function Invoke-GliaInstall {
         }
         $resolvedBinDir = (Resolve-Path $resolvedBinDir).Path
 
-        $destBinary = Join-Path $resolvedBinDir "glia.exe"
+        $destBinary = Join-Path $resolvedBinDir $BinName
         Copy-Item -Path $builtBinary -Destination $destBinary -Force
+        if (-not $IsWindowsHost -and (Get-Command chmod -ErrorAction SilentlyContinue)) {
+            & chmod 755 $destBinary
+        }
         Write-Host "[ok] Installed binary to $destBinary" -ForegroundColor Green
 
-        Install-RulesFile -RulesSource (Join-Path $resolvedSource "data\rules.xml") -TargetGliaHome $resolvedGliaHome
+        Install-RulesFile -RulesSource (Join-Path $resolvedSource (Join-Path "data" "rules.xml")) -TargetGliaHome $resolvedGliaHome
 
         # --- Step 5: Configure PATH and verify execution from outside repo ---
         Write-Host "`n[5/5] Configuring PATH and verifying installation..." -ForegroundColor Yellow
@@ -458,6 +529,14 @@ function Invoke-GliaInstall {
         if ($LASTEXITCODE -ne 0) {
             throw "Installed binary failed smoke test ('glia help')."
         }
+        & $destBinary plan status | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "Installed binary failed smoke test ('glia plan status')."
+        }
+        "q" | & $destBinary status | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "Installed binary failed smoke test ('glia status')."
+        }
 
         $firstLine = ($aboutOutput | Select-Object -First 1)
         Write-Host "[ok] Verified executable: $firstLine" -ForegroundColor Green
@@ -467,7 +546,9 @@ function Invoke-GliaInstall {
         Write-Host "====================================================" -ForegroundColor Green
         Write-Host "Binary: $destBinary"
         Write-Host "Rules:  $(Join-Path $resolvedGliaHome 'rules.xml')"
-        Write-Host "Try:    glia help`n"
+        Write-Host "Run TUI: glia              (press 0 for the Planning panel, H for keys, Q to quit)"
+        Write-Host "Agent:   glia plan status  (edit ~/.glia/workflow/workflow.md concurrently)"
+        Write-Host "Help:    glia --help`n"
     } finally {
         Set-Location $previousLocation
         if ($hadPreviousGliaHome) {

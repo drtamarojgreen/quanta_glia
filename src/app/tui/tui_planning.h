@@ -10,12 +10,13 @@
 
 namespace glia::app {
 
-enum class LineOrigin { Shared, Human, Agent, Conflict };
+enum class LineOrigin { Shared, Human, Agent, ConflictHuman, ConflictAgent };
 
 enum class ConflictChoice { Human, Agent, Both };
 
 struct ConflictHunk {
     size_t startLine = 0;  // 0-based inclusive index in merged lines
+    size_t splitLine = 0;  // 0-based boundary between humanLines and agentLines
     size_t endLine = 0;    // 0-based exclusive index in merged lines
     std::vector<std::string> humanLines;
     std::vector<std::string> agentLines;
@@ -77,9 +78,11 @@ public:
     static std::string joinLines(const std::vector<std::string>& lines);
     static std::vector<std::string> splitLines(const std::string& text);
 
-    // Presence and operation journal (lock-free: one presence file per actor, append-only ops).
+    // Presence, line-origin attribution, and operation journal (lock-free).
     static void writePresence(const std::filesystem::path& filePath, const ActorPresence& presence);
     static std::vector<ActorPresence> readPresences(const std::filesystem::path& filePath);
+    static void writeOrigins(const std::filesystem::path& filePath, const std::vector<LineOrigin>& origins);
+    static std::vector<LineOrigin> readOrigins(const std::filesystem::path& filePath, size_t expectedLines);
     static void appendOp(const std::filesystem::path& filePath, const PlanOp& op);
     static std::vector<PlanOp> readRecentOps(const std::filesystem::path& filePath, size_t maxEntries = 8);
 
@@ -141,7 +144,7 @@ private:
     void clampCursor();
     void ensureNonEmpty();
     void refreshMetadata();
-    void recomputeConflictsFromMarkers();
+    void recomputeConflictsFromOrigins();
 
     std::filesystem::path m_path;
     std::vector<std::string> m_baseLines;

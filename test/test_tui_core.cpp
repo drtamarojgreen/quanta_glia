@@ -268,13 +268,16 @@ void test_planning_three_way_merge_and_cursor_shift() {
     assert(dedup.conflicts.empty());
     assert(dedup.lines == sameEdit);
 
-    // Overlapping conflicting edit on the exact same line produces a structured conflict hunk.
+    // Overlapping conflicting edit on the exact same line color-codes human and agent lines with zero conflict markers.
     const std::vector<std::string> localConflict = {"# Plan", "- human wording", "- task B", "- task C", "- task D"};
     const std::vector<std::string> remoteConflict = {"# Plan", "- agent wording", "- task B", "- task C", "- task D"};
     const MergeOutcome conflicted = threeWayMerge(base, localConflict, remoteConflict, 1);
     assert(conflicted.conflicts.size() == 1);
     assert(conflicted.conflicts[0].humanLines.size() == 1 && conflicted.conflicts[0].humanLines[0] == "- human wording");
     assert(conflicted.conflicts[0].agentLines.size() == 1 && conflicted.conflicts[0].agentLines[0] == "- agent wording");
+    assert(conflicted.origins[1] == LineOrigin::ConflictHuman);
+    assert(conflicted.origins[2] == LineOrigin::ConflictAgent);
+    assert(PlanningEditor::joinLines(conflicted.lines).find("<<<<<<<") == std::string::npos);
     std::cout << "test_planning_three_way_merge_and_cursor_shift passed" << std::endl;
 }
 

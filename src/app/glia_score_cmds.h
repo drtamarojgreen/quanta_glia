@@ -1,6 +1,7 @@
 #ifndef GLIA_APP_GLIA_SCORE_CMDS_H
 #define GLIA_APP_GLIA_SCORE_CMDS_H
 #include "command.h"
+#include <atomic>
 #include <map>
 #include <string>
 #include <vector>
@@ -28,7 +29,7 @@ struct ScoreResult {
 class ScoreCommand : public Command {
 public:
     // Measures the repository without printing, for callers such as the dashboard.
-    ScoreResult compute() const;
+    ScoreResult compute(const std::atomic<bool>* cancel = nullptr) const;
     glia::core::CommandResult execute(const std::vector<std::string>& args) override;
 };
 

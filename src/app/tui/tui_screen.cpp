@@ -74,7 +74,8 @@ bool findTerminal() {
     DWORD inMode = 0;
     DWORD outMode = 0;
     if (!GetConsoleMode(inH, &inMode) || !GetConsoleMode(outH, &outMode)) return false;
-    const DWORD vtOut = outMode | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+    const DWORD vtOut = (outMode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING) &
+                        ~static_cast<DWORD>(DISABLE_NEWLINE_AUTO_RETURN);
     if (!SetConsoleMode(outH, vtOut)) return false;
     SetConsoleMode(outH, outMode);
     return true;
@@ -102,50 +103,86 @@ void enqueueWinText(const std::string& seq) {
     for (unsigned char ch : seq) winInputQueue.push_back(ch);
 }
 
+void translateWinKey(const KEY_EVENT_RECORD& key) {
+    const int reps = std::max(1, static_cast<int>(key.wRepeatCount));
+    const WORD vk = key.wVirtualKeyCode;
+    const bool shift = (key.dwControlKeyState & SHIFT_PRESSED) != 0;
+    std::string seq;
+    if (vk == VK_UP) seq = "\033[A";
+    else if (vk == VK_DOWN) seq = "\033[B";
+    else if (vk == VK_RIGHT) seq = "\033[C";
+    else if (vk == VK_LEFT) seq = "\033[D";
+    else if (vk == VK_HOME) seq = "\033[H";
+    else if (vk == VK_END) seq = "\033[F";
+    else if (vk == VK_DELETE) seq = "\033[3~";
+    else if (vk == VK_PRIOR) seq = "\033[5~";
+    else if (vk == VK_NEXT) seq = "\033[6~";
+    else if (vk == VK_TAB && shift) seq = "\033[Z";
+    else if (vk == VK_ESCAPE) seq = "\x1b";
+
+    if (!seq.empty()) {
+        for (int i = 0; i < reps; ++i) enqueueWinText(seq);
+        return;
+    }
+    const unsigned char ch = static_cast<unsigned char>(key.uChar.AsciiChar);
+    if (ch != 0) {
+        for (int i = 0; i < reps; ++i) winInputQueue.push_back(ch);
+    }
+}
+
 bool pumpWinInput(int timeoutMs) {
     if (!winInputQueue.empty()) return true;
     HANDLE inH = GetStdHandle(STD_INPUT_HANDLE);
+    HANDLE outH = GetStdHandle(STD_OUTPUT_HANDLE);
     if (inH == INVALID_HANDLE_VALUE || !inH) return false;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max(0, timeoutMs));
     while (true) {
-        DWORD waitMs = 0;
-        if (timeoutMs > 0) {
+        DWORD count = 0;
+        if (!GetNumberOfConsoleInputEvents(inH, &count)) return false;
+        if (count == 0) {
+            if (timeoutMs <= 0) return false;
             const auto now = std::chrono::steady_clock::now();
             if (now >= deadline) return false;
-            waitMs = static_cast<DWORD>(std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
+            const DWORD waitMs = static_cast<DWORD>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
+            if (WaitForSingleObject(inH, waitMs) != WAIT_OBJECT_0) return false;
+            if (!GetNumberOfConsoleInputEvents(inH, &count) || count == 0) continue;
         }
-        if (WaitForSingleObject(inH, waitMs) != WAIT_OBJECT_0) return false;
-        DWORD count = 0;
-        if (!GetNumberOfConsoleInputEvents(inH, &count) || count == 0) return false;
-        INPUT_RECORD rec{};
-        DWORD readCount = 0;
-        if (!ReadConsoleInputA(inH, &rec, 1, &readCount) || readCount == 0) return false;
-        if (rec.EventType == WINDOW_BUFFER_SIZE_EVENT) return false;
-        if (rec.EventType == KEY_EVENT && rec.Event.KeyEvent.bKeyDown) {
-            const unsigned char ch = static_cast<unsigned char>(rec.Event.KeyEvent.uChar.AsciiChar);
-            if (ch != 0) {
-                const int reps = std::max(1, static_cast<int>(rec.Event.KeyEvent.wRepeatCount));
-                for (int i = 0; i < reps; ++i) winInputQueue.push_back(ch);
-            }
-        } else if (rec.EventType == MOUSE_EVENT) {
-            const auto& mouse = rec.Event.MouseEvent;
-            const int col = mouse.dwMousePosition.X + 1;
-            const int row = mouse.dwMousePosition.Y + 1;
-            if (mouse.dwEventFlags & MOUSE_WHEELED) {
-                const short delta = static_cast<short>(HIWORD(mouse.dwButtonState));
-                const int btn = delta > 0 ? 64 : 65;
-                enqueueWinText("\033[<" + std::to_string(btn) + ";" + std::to_string(col) + ";" + std::to_string(row) + "M");
-            } else if (mouse.dwEventFlags == 0) {
-                const bool wasDown = (winPrevButtons & FROM_LEFT_1ST_BUTTON_PRESSED) != 0;
-                const bool isDown = (mouse.dwButtonState & FROM_LEFT_1ST_BUTTON_PRESSED) != 0;
-                if (wasDown && !isDown) {
-                    enqueueWinText("\033[<0;" + std::to_string(col) + ";" + std::to_string(row) + "m");
+        while (count > 0) {
+            INPUT_RECORD rec{};
+            DWORD readCount = 0;
+            if (!ReadConsoleInputA(inH, &rec, 1, &readCount) || readCount == 0) break;
+            --count;
+            if (rec.EventType == WINDOW_BUFFER_SIZE_EVENT) return false;
+            if (rec.EventType == KEY_EVENT && rec.Event.KeyEvent.bKeyDown) {
+                translateWinKey(rec.Event.KeyEvent);
+            } else if (rec.EventType == MOUSE_EVENT) {
+                const auto& mouse = rec.Event.MouseEvent;
+                int viewLeft = 0;
+                int viewTop = 0;
+                CONSOLE_SCREEN_BUFFER_INFO info{};
+                if (outH != INVALID_HANDLE_VALUE && GetConsoleScreenBufferInfo(outH, &info)) {
+                    viewLeft = info.srWindow.Left;
+                    viewTop = info.srWindow.Top;
                 }
-                winPrevButtons = mouse.dwButtonState;
+                const int col = std::max(1, static_cast<int>(mouse.dwMousePosition.X) - viewLeft + 1);
+                const int row = std::max(1, static_cast<int>(mouse.dwMousePosition.Y) - viewTop + 1);
+                if (mouse.dwEventFlags & MOUSE_WHEELED) {
+                    const short delta = static_cast<short>(HIWORD(mouse.dwButtonState));
+                    const int btn = delta > 0 ? 64 : 65;
+                    enqueueWinText("\033[<" + std::to_string(btn) + ";" + std::to_string(col) + ";" + std::to_string(row) + "M");
+                } else if (mouse.dwEventFlags == 0 || mouse.dwEventFlags == MOUSE_MOVED || mouse.dwEventFlags == DOUBLE_CLICK) {
+                    const bool wasDown = (winPrevButtons & FROM_LEFT_1ST_BUTTON_PRESSED) != 0;
+                    const bool isDown = (mouse.dwButtonState & FROM_LEFT_1ST_BUTTON_PRESSED) != 0;
+                    if (wasDown && !isDown) {
+                        enqueueWinText("\033[<0;" + std::to_string(col) + ";" + std::to_string(row) + "m");
+                    }
+                    winPrevButtons = mouse.dwButtonState;
+                }
             }
+            if (!winInputQueue.empty()) return true;
         }
-        if (!winInputQueue.empty()) return true;
-        if (timeoutMs == 0) return false;
+        if (timeoutMs <= 0) return false;
     }
 }
 
@@ -199,10 +236,17 @@ public:
         winPrevButtons = 0;
         m_terminate = std::signal(SIGTERM, restoreAndDie);
         SetConsoleOutputCP(CP_UTF8);
-        SetConsoleMode(outH, savedWinOutMode | ENABLE_VIRTUAL_TERMINAL_PROCESSING | DISABLE_NEWLINE_AUTO_RETURN);
-        const DWORD rawIn = (savedWinInMode & ~(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT | ENABLE_QUICK_EDIT_MODE))
-                            | ENABLE_VIRTUAL_TERMINAL_INPUT | ENABLE_WINDOW_INPUT | ENABLE_MOUSE_INPUT | ENABLE_EXTENDED_FLAGS;
-        SetConsoleMode(inH, rawIn);
+        const DWORD vtOut = (savedWinOutMode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING) &
+                            ~static_cast<DWORD>(DISABLE_NEWLINE_AUTO_RETURN);
+        SetConsoleMode(outH, vtOut);
+        const DWORD rawIn = (savedWinInMode & ~(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT |
+                                                ENABLE_QUICK_EDIT_MODE | ENABLE_VIRTUAL_TERMINAL_INPUT))
+                            | ENABLE_WINDOW_INPUT | ENABLE_MOUSE_INPUT | ENABLE_EXTENDED_FLAGS;
+        if (!SetConsoleMode(inH, rawIn)) {
+            const DWORD basicIn = (savedWinInMode & ~(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT))
+                                  | ENABLE_WINDOW_INPUT;
+            SetConsoleMode(inH, basicIn);
+        }
         std::cout << kMouseOn << std::flush;
     }
     ~RawTerminal() {
@@ -530,6 +574,10 @@ std::string padText(const std::string& text, int width) {
 
 bool Screen::hasLines() {
     if (!glia::platform::Environment::isTerminal()) return false;
+#ifdef _WIN32
+    if (!glia::platform::Environment::getVar("WT_SESSION").empty() ||
+        !glia::platform::Environment::getVar("TERM_PROGRAM").empty()) return true;
+#endif
     for (const char* name : {"LC_ALL", "LC_CTYPE", "LANG"}) {  // the first one set decides
         const std::string locale = glia::util::toLower(glia::platform::Environment::getVar(name));
         if (locale.empty()) continue;
@@ -902,7 +950,12 @@ void Screen::draw(const std::string& prompt, const std::string& typed) {
 
     std::string out = "\033[?25l\033[H";
     const int count = std::min(static_cast<int>(rows.size()), size.rows);
-    for (int i = 0; i < count; ++i) out += rows[i] + (i + 1 < count ? "\n" : "");
+#ifdef _WIN32
+    const char* rowBreak = "\r\n";
+#else
+    const char* rowBreak = "\n";
+#endif
+    for (int i = 0; i < count; ++i) out += rows[i] + (i + 1 < count ? rowBreak : "");
     int cursorRow = std::max(1, count - static_cast<int>(kHelpRows));
     int cursorColumn = std::min(size.columns, promptWidth + displayWidth(shownTyped) + 1);
     if (m_editing && m_cursorRow >= 0) {

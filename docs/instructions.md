@@ -290,29 +290,54 @@ The keys below also work: type one and press `Enter`. To select text with the mo
 
 | Key | What it does |
 |-----|--------------|
-| `1`-`9` | Dashboard, Workspace, Notifications, Audit Trail, Explorer, Plugins, Changelog, History, Diff |
+| `0` | Open the [Shared Planning Panel](#shared-planning-panel) (`~/.glia/workflow/workflow.md`, real-time concurrent human + agent editor) |
+| `1`-`9` | Dashboard, Workspace, Notifications, Audit Trail, Explorer, Commands, Changelog, History, Diff |
 | `S` `A` `!` `*` | Settings, Analytics, Alerts, Benchmarks |
 | `P` or `:` | Search for a command and run it |
 | Any command name | Run that command, after confirming. Commands take no arguments here |
 | `u` `r` | Undo or redo navigation |
 | `y` `p` | Remember the current view, and return to it |
 | `T` | Change to the next [theme](#themes) |
-| `<` `>` `R` `f` | On the Diff page: [view or compare files](#viewing-and-comparing-files) in the container |
-| `B` `E` | Bookmark the view, or export the session to a file |
-| `x` `g` `G` `+` `-` `D` | Select a row, jump to top or bottom, resize the pane, toggle dense mode |
+| `<` `>` `[` `]` `R` `f` | On the Diff page: [view or compare Host and Container files](#viewing-and-comparing-files) |
+| `B` `E` | Bookmark the view (`bmk:<id>` / `unbmk:<id>` in Palette), or export the session to a file |
+| `x` `g` `G` `+` `-` `D` | Acknowledge alert on Alerts (`x`), jump to top/bottom (`g`/`G`), resize the pane (`+`/`-`), toggle dense mode (`D`) |
 | `C` | Open the [container workspace](#container-workspace) |
-| `V` | Vim mode: `1`-`5` switch views, `:` opens the palette, `i` or `q` leaves |
-| `L` | Lock the session until the PIN is entered (default `1234`) |
-| `N` `H` `M` | Notifications, cheat sheet, list the keys pressed this session |
+| `V` | Vim mode: `j`/`k` scroll, `g`/`G` top/bottom, `1`-`5` switch views, `:` opens the palette, `i` or `q` leaves |
+| `L` | Lock the session with an in-memory PIN prompted on first lock (never saved to disk) |
+| `N` `H` `m` `M` | Notifications, cheat sheet, record macro (`m`), replay recorded macro (`M`) |
 
 The health figure is the real `glia score` result, measured when the dashboard opens and after a command runs from it, or `n/a` without the `score` command.
 
-**Not real yet.** These parts of the dashboard show fixed text or do less than they seem to. The [completion plan](tui_enhancements.md#completion-plan-placeholders-and-hard-coded-values) covers all of them.
+**Terminal support (Windows, Linux, macOS):** On Linux, macOS, and Windows Virtual Terminal consoles (Windows Terminal, PowerShell 5.1/7+, modern conhost), the TUI runs interactively with full-screen redraw, mouse clicks/wheel, pop-ups, and in-place editing. When stdin/stdout is piped or redirected (scripts, CI), it automatically uses plain line-based output and commands.
 
-- **Pages:** the Plugins marketplace, the System checks ("Operational") and the Changelog are fixed text.
-- **Settings:** only the theme, dense mode and the pane width can be changed, and dense mode is forgotten on exit.
-- **Estimates:** the CPU, memory and disk figures shown before a command runs aren't measured.
-- **Keys:** bookmarks (`B`) can't be opened, selecting a row (`x`) and jumping (`g`, `G`) only write a notification, and `j` and `k` do nothing in Vim mode.
+### Shared Planning Panel
+
+Press `0` in the dashboard to open the lock-free, real-time concurrent planning editor. By default it opens `~/.glia/workflow/workflow.md` (`$GLIA_HOME/workflow/workflow.md`, outside your git repository), and stores per-actor presence (`presence.<actor>.dat`) and activity logs (`ops.log`) under `~/.glia/collab/<hash>/` without creating any lockfiles.
+
+| Key / Command | What it does |
+|---------------|--------------|
+| `i` or click a line | Enter live multi-line edit mode (arrows, `Enter`, `Backspace`/`Delete`, `Home`/`End`, `PgUp`/`PgDn`, `Ctrl+S` save, `Ctrl+Z`/`Ctrl+Y` undo/redo, `Esc` exit) |
+| `w` | Merge and save immediately (atomic swap) |
+| `r` | Pull and 3-way merge external agent edits immediately |
+| `a` | Toggle real-time live sync and auto-flush (`ON` by default; polls every 80ms) |
+| `f` or `file:PATH` | Open or switch to another shared plan file (blank resets to `~/.glia/workflow/workflow.md`) |
+| `u` `y` | Buffer undo / redo |
+| `set:N:TEXT` `ins:N:TEXT` `add:TEXT` `del:N` | Line-level edit commands for scripts and plain mode |
+| `c:human` `c:agent` `c:both` | Resolve an overlapping concurrent edit (`H!` blue human lines vs `A!` orange agent lines — no `<<<<<<<` markers are ever written to the file) |
+| `q` | Return to the dashboard |
+
+Agents can collaborate concurrently from another terminal via `glia plan` (or by editing the shared file directly):
+
+| Command | What it does |
+|---------|--------------|
+| `glia plan status [FILE]` | Print file path, revision, line count, conflicts, and live human/agent presence |
+| `glia plan read [FILE]` | Print `REV=N` and 1-based numbered lines |
+| `glia plan append [FILE] --text=LINE [--actor=NAME] [--note=MSG]` | Append a line atomically and update agent presence |
+| `glia plan edit [FILE] --line=N --text=LINE [--actor=NAME]` | Replace line `N` atomically |
+| `glia plan insert [FILE] --line=N --text=LINE [--actor=NAME]` | Insert a line before `N` atomically |
+| `glia plan remove [FILE] --line=N [--actor=NAME]` | Remove line `N` atomically |
+| `glia plan patch [FILE] --base=BASE --to=REVISED [--actor=NAME]` | Apply a 3-way LCS merge against live human edits (keeps overlapping edits cleanly color-coded without `<<<<<<<` markers) |
+| `glia plan cursor [FILE] --line=N [--actor=NAME] [--note=MSG]` | Update live agent cursor line and status note visible in the TUI gutter (`>`) |
 
 #### Themes
 
@@ -363,11 +388,12 @@ If `glia_container.yaml` is in the directory glia is started in, it is loaded on
 
 #### Viewing and comparing files
 
-The Diff page (`9`) shows text files in the container set on the container page, without copying them to the host.
+The Diff page (`9`) shows or compares text files from either the **Host** or the **Container** set on the container page (including Host-to-Container side by side).
 
 | Key | What it does |
 |-----|--------------|
-| `<` `>` | Enter the file for the left and the right side. A relative path starts at the home directory |
+| `<` `>` | Enter the file for the left and the right side. Prefix with `host:` or `container:` to switch sources inline |
+| `[` `]` | Toggle the left (`[`) or right (`]`) side between **Host** and **Container** |
 | `R` | Read the files again |
 | `f` | Switch between whole files and only the changes, with 3 lines around each |
 
@@ -392,7 +418,7 @@ Build these with `make`.
 
 | Binary | Usage |
 |--------|-------|
-| `sorrel` | Same usage as `glia`, with a smaller set of commands: `about`, `init`, `capabilities`, `harvest`, `prune`, `report`, `status`, `annotate`, `audit`, `config`, `workflow`, `taskbox`, `review`, `clean` |
+| `sorrel` | Same usage as `glia`, with a smaller set of commands: `about`, `init`, `capabilities`, `harvest`, `prune`, `report`, `status`, `annotate`, `audit`, `config`, `workflow`, `taskbox`, `review`, `clean`, `plan` |
 | `visionlint` | `./visionlint <log-file\|-> <source-dir>`. Use `-` to read the log from stdin |
 | `VisionLintTest` | Run the VisionLint tests |
 | `sorrel_test` | Run the SDD cards and check their measurements against `tests/sdd/facts`. Exits 1 if a fact doesn't hold or nothing measures it, and lists them. Run it from the root of the repository with `./sorrel_test < /dev/null`, because one card waits for input otherwise. `sorrel_test CARD` checks one card. `tests/sdd/run_sdd_suite.sh` builds it first |

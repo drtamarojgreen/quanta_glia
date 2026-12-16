@@ -161,10 +161,11 @@ glia::core::CommandResult PlanCommand::execute(const std::vector<std::string>& a
         const MergeOutcome merged = threeWayMerge(baseLines, editor.lines(), revisedLines, 0);
         if (!PlanningEditor::atomicWriteFile(editor.filePath(), PlanningEditor::joinLines(merged.lines)))
             return {glia::core::ExitCode::InternalFailure, "Unable to save merged plan"};
+        PlanningEditor::writeOrigins(editor.filePath(), merged.origins);
         const int rev = editor.revision() + 1;
         const std::string msg = merged.conflicts.empty()
                                     ? "merged patch (+" + std::to_string(merged.addedLines) + "/-" + std::to_string(merged.removedLines) + ")"
-                                    : "merged patch with " + std::to_string(merged.conflicts.size()) + " conflict(s)";
+                                    : "merged patch with " + std::to_string(merged.conflicts.size()) + " overlapping edit(s)";
         PlanningEditor::appendOp(editor.filePath(), {rev, actor, PlanningEditor::nowEpochMs(), msg});
         ActorPresence p{actor, "editing", 1, rev, note, PlanningEditor::nowEpochMs()};
         PlanningEditor::writePresence(editor.filePath(), p);

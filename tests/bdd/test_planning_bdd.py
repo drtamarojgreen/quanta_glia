@@ -75,15 +75,18 @@ def test_concurrent_conflict_resolution_choices(home, resolution, expect_human, 
     revised.write_text("# Agent Title\n\n- [ ] Goal\n\n")
     patch_res = glia(home, "plan", "patch", str(target), f"--base={base}", f"--to={revised}", "--actor=agent-2")
     assert patch_res.returncode != 0 or "CONFLICTS=1" in patch_res.stdout
-    assert "<<<<<<< HUMAN" in target.read_text()
+    raw_after_patch = target.read_text()
+    assert "# Human Title" in raw_after_patch and "# Agent Title" in raw_after_patch
+    assert "<<<<<<<" not in raw_after_patch and ">>>>>>>" not in raw_after_patch
 
     out = plan_session(home, resolution)
-    assert "CONFLICT (1)" in out
+    assert "OVERLAP (1)" in out
+    assert "H!" in out and "A!" in out
     assert "resolve conflict" in out
     merged = target.read_text()
     assert ("# Human Title" in merged) == expect_human
     assert ("# Agent Title" in merged) == expect_agent
-    assert "<<<<<<< HUMAN" not in merged
+    assert "<<<<<<<" not in merged
 
 
 def test_plan_cli_subcommands_and_cursor_presence(home):

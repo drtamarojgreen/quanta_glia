@@ -162,7 +162,7 @@ add_dependencies(test_qtl install_rules)
 add_dependencies(test_rules install_rules)
 target_include_directories(glia PRIVATE src)
 if(MINGW)
-    target_link_options(glia PRIVATE -static -static-libgcc -static-libstdc++)
+    target_link_options(glia PRIVATE -static -static-libgcc -static-libstdc++ -Wl,--stack,16777216)
 endif()
 install(TARGETS glia RUNTIME DESTINATION bin)
 
@@ -244,6 +244,9 @@ add_executable(sorrel_test
 )
 add_dependencies(sorrel_test install_rules)
 target_include_directories(sorrel_test PRIVATE src tests/sdd/cpp tests/sdd/cards)
+if(MINGW)
+    target_link_options(sorrel_test PRIVATE -Wl,--stack,16777216)
+endif()
 
 # Custom clean target
 set(CLEAN_FILES
