@@ -23,6 +23,7 @@
 #include "genome_cmd.h"
 #include "glia_qtl_cmd.h"
 #include "glia_workflow_cmds.h"
+#include "glia_plan_cmd.h"
 #include "../util/fs_utils.h"
 #include <filesystem>
 #include "../cli/cli.h"
@@ -88,6 +89,7 @@ void registerAllCreators() {
     registerCommand<TaskboxCommand>("TaskboxCommand");
     registerCommand<ReviewCommand>("ReviewCommand");
     registerCommand<CleanCommand>("CleanCommand");
+    registerCommand<PlanCommand>("PlanCommand");
 }
 
 int main(int argc, char** argv) {
@@ -121,6 +123,7 @@ int main(int argc, char** argv) {
         if (!registry.getCommand("taskbox")) registry.registerCommand(std::make_unique<TaskboxCommand>());
         if (!registry.getCommand("review")) registry.registerCommand(std::make_unique<ReviewCommand>());
         if (!registry.getCommand("clean")) registry.registerCommand(std::make_unique<CleanCommand>());
+        if (!registry.getCommand("plan")) registry.registerCommand(std::make_unique<PlanCommand>());
 
         for (const auto& name : registry.listCommands()) {
             registry.getCommand(name)->setRegistry(&registry);

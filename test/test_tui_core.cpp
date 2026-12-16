@@ -2,8 +2,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include "app/glia_plan_cmd.h"
 #include "app/status_cmd.h"
 #include "app/tui/tui_diff.h"
+#include "app/tui/tui_planning.h"
 #include "config/config.h"
 #include "core/state.h"
 #include "trigger/trigger.h"
@@ -245,6 +247,115 @@ void test_phase5_config_keymap_loading() {
     std::cout << "test_phase5_config_keymap_loading passed" << std::endl;
 }
 
+void test_planning_three_way_merge_and_cursor_shift() {
+    const std::vector<std::string> base = {"# Plan", "- task A", "- task B", "- task C", "- task D"};
+    const std::vector<std::string> local = {"# Plan (Human)", "- task A", "- task B", "- task C", "- task D"};
+    const std::vector<std::string> remote = {"# Plan", "- inserted 1", "- inserted 2", "- task A", "- task B", "- task C", "- task D (Agent)"};
+
+    const MergeOutcome merged = threeWayMerge(base, local, remote, 3);
+    assert(merged.conflicts.empty());
+    assert(merged.hadRemoteChanges);
+    assert(merged.lines.front() == "# Plan (Human)");
+    assert(merged.lines.back() == "- task D (Agent)");
+    assert(merged.lines.size() == 7);
+    assert(merged.cursorRowShift == 2);
+    assert(merged.origins[0] == LineOrigin::Human);
+    assert(merged.origins[1] == LineOrigin::Agent);
+
+    // Identical concurrent edit deduplicates cleanly without conflict.
+    const std::vector<std::string> sameEdit = {"# Plan", "- task A+", "- task B", "- task C", "- task D"};
+    const MergeOutcome dedup = threeWayMerge(base, sameEdit, sameEdit, 1);
+    assert(dedup.conflicts.empty());
+    assert(dedup.lines == sameEdit);
+
+    // Overlapping conflicting edit on the exact same line produces a structured conflict hunk.
+    const std::vector<std::string> localConflict = {"# Plan", "- human wording", "- task B", "- task C", "- task D"};
+    const std::vector<std::string> remoteConflict = {"# Plan", "- agent wording", "- task B", "- task C", "- task D"};
+    const MergeOutcome conflicted = threeWayMerge(base, localConflict, remoteConflict, 1);
+    assert(conflicted.conflicts.size() == 1);
+    assert(conflicted.conflicts[0].humanLines.size() == 1 && conflicted.conflicts[0].humanLines[0] == "- human wording");
+    assert(conflicted.conflicts[0].agentLines.size() == 1 && conflicted.conflicts[0].agentLines[0] == "- agent wording");
+    std::cout << "test_planning_three_way_merge_and_cursor_shift passed" << std::endl;
+}
+
+void test_planning_lockfree_concurrent_sync_and_cli() {
+    namespace fs = std::filesystem;
+    const fs::path dir = glia::util::createPrivateDirectory("glia_plan_unit_");
+    assert(!dir.empty());
+
+    // Default path must resolve under $GLIA_HOME/workflow/workflow.md (outside the repo).
+    const std::string defPath = PlanningEditor::defaultFilePath();
+    assert(defPath.find("workflow.md") != std::string::npos);
+
+    const fs::path planFile = dir / "shared_workflow.md";
+    PlanningEditor human;
+    assert(human.open(planFile.string()));
+    human.setLiveSync(false);
+    assert(human.setLine(1, "# Shared Plan (Human Edit)"));
+
+    // Agent concurrently appends a line and publishes cursor presence via PlanCommand (lock-free).
+    PlanCommand planCmd;
+    planCmd.setOptions({{"--text", "- [ ] Agent concurrent item"}, {"--actor", "codex"}, {"--note", "adding item"}});
+    auto appendRes = planCmd.execute({"plan", "append", planFile.string()});
+    assert(appendRes.code == glia::core::ExitCode::Success);
+
+    planCmd.setOptions({{"--line", "4"}, {"--actor", "codex"}, {"--note", "reviewing"}});
+    auto curRes = planCmd.execute({"plan", "cursor", planFile.string()});
+    assert(curRes.code == glia::core::ExitCode::Success);
+
+    // Verify zero lockfiles exist in collab directory.
+    const fs::path collabDir = PlanningEditor::collabDirFor(planFile);
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(collabDir, ec)) {
+        assert(entry.path().extension() != ".lock");
+    }
+
+    // Human syncs while holding unsaved line-1 edit -> 3-way merge preserves both human and agent lines!
+    const SyncResult sync = human.syncFromDisk();
+    assert(sync.changed);
+    assert(sync.merged);
+    assert(sync.conflicts == 0);
+    assert(human.lines().front() == "# Shared Plan (Human Edit)");
+    assert(human.lines().back() == "- [ ] Agent concurrent item");
+    assert(human.flushToDisk("human", "save merged"));
+
+    // Verify rendered output includes live agent presence and both edits.
+    std::ostringstream rendered;
+    human.render(rendered, 100, Style{}, false, true, false);
+    const std::string viewText = rendered.str();
+    assert(viewText.find("Shared Planning Editor") != std::string::npos);
+    assert(viewText.find("codex L4") != std::string::npos);
+    assert(viewText.find("reviewing") != std::string::npos);
+    assert(viewText.find("# Shared Plan (Human Edit)") != std::string::npos);
+    assert(viewText.find("- [ ] Agent concurrent item") != std::string::npos);
+
+    // Trigger a genuine concurrent conflict on line 1, then resolve keeping both + undo/redo check.
+    assert(human.setLine(1, "# Human Headline"));
+    planCmd.setOptions({{"--line", "1"}, {"--text", "# Agent Headline"}, {"--actor", "codex"}});
+    assert(planCmd.execute({"plan", "edit", planFile.string()}).code == glia::core::ExitCode::Success);
+    const SyncResult conflictSync = human.syncFromDisk();
+    assert(conflictSync.changed && conflictSync.conflicts == 1);
+    assert(human.resolveConflict(0, ConflictChoice::Both));
+    assert(human.conflicts().empty());
+    assert(human.lines()[0] == "# Human Headline" && human.lines()[1] == "# Agent Headline");
+    assert(human.undo());
+    assert(human.redo());
+    assert(human.flushToDisk("human", "resolved both"));
+
+    // Verify PlanCommand read, insert, remove, status, and patch subcommands.
+    planCmd.setOptions({{"--line", "2"}, {"--text", "## Inserted by agent"}, {"--actor", "codex"}});
+    assert(planCmd.execute({"plan", "insert", planFile.string()}).code == glia::core::ExitCode::Success);
+    planCmd.setOptions({{"--line", "2"}, {"--actor", "codex"}});
+    assert(planCmd.execute({"plan", "remove", planFile.string()}).code == glia::core::ExitCode::Success);
+    planCmd.setOptions({});
+    assert(planCmd.execute({"plan", "read", planFile.string()}).code == glia::core::ExitCode::Success);
+    assert(planCmd.execute({"plan", "status", planFile.string()}).code == glia::core::ExitCode::Success);
+
+    fs::remove_all(collabDir, ec);
+    fs::remove_all(dir, ec);
+    std::cout << "test_planning_lockfree_concurrent_sync_and_cli passed" << std::endl;
+}
+
 int main() {
     test_repository_directory();
     test_undo_redo();
@@ -255,5 +366,7 @@ int main() {
     test_diff_viewer_host_and_mixed_sources();
     test_phase3_history_analytics_and_changelog();
     test_phase5_config_keymap_loading();
+    test_planning_three_way_merge_and_cursor_shift();
+    test_planning_lockfree_concurrent_sync_and_cli();
     return 0;
 }

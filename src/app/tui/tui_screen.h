@@ -87,7 +87,8 @@ public:
     // Returns what was typed, or the input of the selected link. At the end of input
     // std::cin is no longer good, as with Prompter. A frame that depends on the width of
     // the terminal is made again by resized.
-    std::string ask(const Frame& frame, const std::string& prompt, const std::function<Frame()>& resized = nullptr);
+    std::string ask(const Frame& frame, const std::string& prompt, const std::function<Frame()>& resized = nullptr,
+                    const std::function<bool()>& onIdle = nullptr, int idleTimeoutMs = 250);
 
     // How the last input was given. Text means that something was typed while a field was
     // highlighted, and edit starts with it.
@@ -103,6 +104,22 @@ public:
     };
     // Edits text in place. render draws the frame with the text and its cursor position.
     Edit edit(std::string text, const std::string& help, const std::function<Frame(const std::string*, size_t)>& render);
+
+    enum class DocKeyKind {
+        Text, Enter, Backspace, Delete, Left, Right, Up, Down,
+        Home, EndOfLine, PageUp, PageDown, Save, Undo, Redo, Click
+    };
+    struct DocKey {
+        DocKeyKind kind = DocKeyKind::Text;
+        char text = 0;
+        std::string clickedInput;
+    };
+    // Multi-line live document editing loop. Returns the clicked nav input that exited, if any.
+    std::string editDocument(const std::string& help,
+                             const std::function<Frame()>& render,
+                             const std::function<bool(const DocKey&)>& onKey,
+                             const std::function<bool()>& onIdle = nullptr,
+                             int idleTimeoutMs = 80);
 
     // The input of the highlighted link.
     std::string focus;
@@ -149,7 +166,8 @@ private:
     void remember(const std::vector<Hit>& found, Group group);
     void drawPopup(std::vector<std::string>& rows, int columns);
     void draw(const std::string& prompt, const std::string& typed);
-    std::string read(const std::string& prompt, const std::function<void()>& resized = nullptr);
+    std::string read(const std::string& prompt, const std::function<void()>& resized = nullptr,
+                     const std::function<bool()>& onIdle = nullptr, int idleTimeoutMs = 250);
     const Hit* hitAt(int row, int column) const;
     bool onField() const;
     void moveFocus(const std::vector<Group>& groups, int direction);

@@ -307,7 +307,8 @@ int RawTerminal::depth = 0;
 
 enum class Key {
     Other, Idle, End, Interrupt, Text, Enter, Backspace, Escape, Tab, BackTab,
-    Home, EndOfLine, Delete, EraseLine, Left, Right, Up, Down, PageUp, PageDown, WheelUp, WheelDown, Click
+    Home, EndOfLine, Delete, EraseLine, Left, Right, Up, Down, PageUp, PageDown, WheelUp, WheelDown, Click,
+    Save, Undo, Redo
 };
 
 struct Event {
@@ -350,16 +351,19 @@ bool moreToRead() {
     return inputPending();
 }
 
-Event nextEvent() {
+Event nextEvent(int idleTimeoutMs = 250) {
     Event event;
-    const int byte = heldByte != kTimedOut ? heldByte : readByte(250);
+    const int byte = heldByte != kTimedOut ? heldByte : readByte(idleTimeoutMs);
     heldByte = kTimedOut;
     if (byte == kTimedOut) event.key = Key::Idle;
     else if (byte == kEndOfInput || byte == 4) event.key = Key::End;
     else if (byte == 3) event.key = Key::Interrupt;
     else if (byte == 1) event.key = Key::Home;
     else if (byte == 5) event.key = Key::EndOfLine;
+    else if (byte == 19) event.key = Key::Save;
     else if (byte == 21) event.key = Key::EraseLine;
+    else if (byte == 25) event.key = Key::Redo;
+    else if (byte == 26) event.key = Key::Undo;
     else if (byte == '\n' || byte == '\r') event.key = Key::Enter;
     else if (byte == 8 || byte == 127) event.key = Key::Backspace;
     else if (byte == '\t') event.key = Key::Tab;
@@ -946,21 +950,28 @@ void Screen::moveFocus(const std::vector<Group>& groups, int direction) {
     }
 }
 
-std::string Screen::read(const std::string& prompt, const std::function<void()>& resized) {
+std::string Screen::read(const std::string& prompt, const std::function<void()>& resized,
+                         const std::function<bool()>& onIdle, int idleTimeoutMs) {
     std::string typed;
     const auto raw = hold();
     Size size = terminalSize();
     selection = Selection::Entered;
     draw(prompt, typed);
     while (true) {
-        const Event event = nextEvent();
+        const Event event = nextEvent(idleTimeoutMs);
         const Size now = terminalSize();
         const bool changed = now.rows != size.rows || now.columns != size.columns;
         if (changed) {
             size = now;
             if (resized) resized();
         }
-        if (event.key == Key::Idle && !changed) continue;
+        if (event.key == Key::Idle) {
+            const bool idleUpdated = onIdle ? onIdle() : false;
+            if (idleUpdated && resized) resized();
+            if (!changed && !idleUpdated) continue;
+            draw(prompt, typed);
+            continue;
+        }
         if (event.key == Key::Enter) {
             if (!typed.empty() || !focused()) return typed;
             if (m_modal == Modal::Field) selection = Selection::Clicked;
@@ -1102,18 +1113,110 @@ Screen::Edit Screen::edit(std::string text, const std::string& help,
     return result;
 }
 
+std::string Screen::editDocument(const std::string& help,
+                                 const std::function<Frame()>& render,
+                                 const std::function<bool(const DocKey&)>& onKey,
+                                 const std::function<bool()>& onIdle,
+                                 int idleTimeoutMs) {
+    if (!interactive) return "";
+    const auto raw = hold();
+    m_fieldHelp = help;
+    m_editing = true;
+    Size size = terminalSize();
+    bool redraw = true;
+    std::string leaveFor;
+    for (bool done = false; !done;) {
+        if (redraw && !moreToRead()) {
+            setFrame(render());
+            draw("", "");
+            redraw = false;
+        }
+        const Event event = nextEvent(idleTimeoutMs);
+        const Size now = terminalSize();
+        const bool resized = now.rows != size.rows || now.columns != size.columns;
+        size = now;
+        if (event.key == Key::Idle) {
+            const bool idleUpdated = onIdle ? onIdle() : false;
+            redraw = redraw || resized || idleUpdated;
+            continue;
+        }
+        redraw = true;
+        if (event.key == Key::Escape) {
+            done = true;
+            continue;
+        }
+        if (event.key == Key::End) {
+            std::cin.setstate(std::ios::eofbit | std::ios::failbit);
+            done = true;
+            continue;
+        }
+        if (event.key == Key::Interrupt) {
+            interrupt();
+            done = true;
+            continue;
+        }
+        if (event.key == Key::WheelUp) {
+            scroll() -= kWheelLines;
+            continue;
+        }
+        if (event.key == Key::WheelDown) {
+            scroll() += kWheelLines;
+            continue;
+        }
+        if (event.key == Key::Click) {
+            const Hit* hit = hitAt(event.row, event.column);
+            if (hit && glia::util::startsWith(hit->input, "nav:")) {
+                leaveFor = hit->input;
+                selection = Selection::Clicked;
+                focus = hit->input;
+                done = true;
+                continue;
+            }
+            DocKey dk;
+            dk.kind = DocKeyKind::Click;
+            if (hit) dk.clickedInput = hit->input;
+            if (!onKey(dk)) done = true;
+            continue;
+        }
+        DocKey dk;
+        bool dispatch = true;
+        switch (event.key) {
+            case Key::Text: dk.kind = DocKeyKind::Text; dk.text = event.text; break;
+            case Key::Enter: dk.kind = DocKeyKind::Enter; break;
+            case Key::Backspace: dk.kind = DocKeyKind::Backspace; break;
+            case Key::Delete: dk.kind = DocKeyKind::Delete; break;
+            case Key::Left: dk.kind = DocKeyKind::Left; break;
+            case Key::Right: dk.kind = DocKeyKind::Right; break;
+            case Key::Up: dk.kind = DocKeyKind::Up; break;
+            case Key::Down: dk.kind = DocKeyKind::Down; break;
+            case Key::Home: dk.kind = DocKeyKind::Home; break;
+            case Key::EndOfLine: dk.kind = DocKeyKind::EndOfLine; break;
+            case Key::PageUp: dk.kind = DocKeyKind::PageUp; break;
+            case Key::PageDown: dk.kind = DocKeyKind::PageDown; break;
+            case Key::Save: dk.kind = DocKeyKind::Save; break;
+            case Key::Undo: dk.kind = DocKeyKind::Undo; break;
+            case Key::Redo: dk.kind = DocKeyKind::Redo; break;
+            default: dispatch = false; break;
+        }
+        if (dispatch && !onKey(dk)) done = true;
+    }
+    m_editing = false;
+    return leaveFor;
+}
+
 void Screen::show(const Frame& frame) {
     setFrame(frame);
     if (interactive) draw("", "");
     else print();
 }
 
-std::string Screen::ask(const Frame& frame, const std::string& prompt, const std::function<Frame()>& resized) {
+std::string Screen::ask(const Frame& frame, const std::string& prompt, const std::function<Frame()>& resized,
+                        const std::function<bool()>& onIdle, int idleTimeoutMs) {
     const auto makeAgain = [&] {
         if (resized) setFrame(resized());
     };
     setFrame(frame);
-    if (interactive) return read(prompt, makeAgain);
+    if (interactive) return read(prompt, makeAgain, onIdle, idleTimeoutMs);
     print();
     return glia::cli::Prompter::ask(prompt);
 }

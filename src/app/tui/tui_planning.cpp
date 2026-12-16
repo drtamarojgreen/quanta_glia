@@ -1,0 +1,1176 @@
+#include "tui_planning.h"
+#include "tui_core.h"
+#include "tui_screen.h"
+#include "../glia_workflow_cmds.h"
+#include "../../util/string_utils.h"
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <system_error>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
+namespace glia::app {
+
+namespace {
+
+constexpr size_t kMaxUndoSnapshots = 100;
+constexpr size_t kMaxOpsLogLines = 200;
+constexpr long long kPresenceActiveMs = 30000;
+const char* kConflictHuman = "<<<<<<< HUMAN";
+const char* kConflictMid = "=======";
+const char* kConflictAgent = ">>>>>>> AGENT";
+
+std::atomic<uint64_t> g_tmpCounter{0};
+
+int currentPid() {
+#ifdef _WIN32
+    const int pid = static_cast<int>(_getpid());
+    return pid;
+#else
+    const int pid = static_cast<int>(::getpid());
+    return pid;
+#endif
+}
+
+uint64_t fnv1a64(const std::string& data) {
+    uint64_t h = 14695981039346656037ULL;
+    for (unsigned char c : data) {
+        h ^= static_cast<uint64_t>(c);
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+std::string sanitizeActorName(const std::string& actor) {
+    std::string clean;
+    for (char c : actor) {
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') {
+            clean += c;
+        }
+    }
+    if (clean.empty()) clean = "agent";
+    return clean;
+}
+
+std::string sanitizeField(const std::string& value) {
+    std::string out;
+    for (char c : value) {
+        if (c == '\t' || c == '\r' || c == '\n') out += ' ';
+        else out += c;
+    }
+    return out;
+}
+
+std::vector<std::string> splitTab(const std::string& line) {
+    std::vector<std::string> parts;
+    size_t start = 0;
+    while (start <= line.size()) {
+        const size_t pos = line.find('\t', start);
+        if (pos == std::string::npos) {
+            parts.push_back(line.substr(start));
+            break;
+        }
+        parts.push_back(line.substr(start, pos - start));
+        start = pos + 1;
+    }
+    return parts;
+}
+
+// Computes LCS matching pairs (baseIdx, otherIdx) between base and other.
+std::vector<std::pair<size_t, size_t>> lcsPairs(const std::vector<std::string>& base,
+                                                const std::vector<std::string>& other) {
+    const size_t n = base.size();
+    const size_t m = other.size();
+    std::vector<std::pair<size_t, size_t>> matches;
+    if (n == 0 || m == 0) return matches;
+
+    // Trim matching prefix and suffix so large files remain fast.
+    size_t prefix = 0;
+    while (prefix < n && prefix < m && base[prefix] == other[prefix]) {
+        matches.push_back({prefix, prefix});
+        ++prefix;
+    }
+    size_t suffix = 0;
+    while (prefix + suffix < n && prefix + suffix < m &&
+           base[n - 1 - suffix] == other[m - 1 - suffix]) {
+        ++suffix;
+    }
+
+    const size_t midN = n - prefix - suffix;
+    const size_t midM = m - prefix - suffix;
+
+    // Guard DP memory for very large files (~16M cells max).
+    if (midN > 0 && midM > 0 && midN * midM <= 4000000ULL) {
+        std::vector<int> dp((midN + 1) * (midM + 1), 0);
+        const size_t stride = midM + 1;
+        for (size_t i = midN; i-- > 0;) {
+            for (size_t j = midM; j-- > 0;) {
+                if (base[prefix + i] == other[prefix + j]) {
+                    dp[i * stride + j] = dp[(i + 1) * stride + (j + 1)] + 1;
+                } else {
+                    dp[i * stride + j] = std::max(dp[(i + 1) * stride + j], dp[i * stride + (j + 1)]);
+                }
+            }
+        }
+        size_t i = 0;
+        size_t j = 0;
+        while (i < midN && j < midM) {
+            if (base[prefix + i] == other[prefix + j]) {
+                matches.push_back({prefix + i, prefix + j});
+                ++i;
+                ++j;
+            } else if (dp[(i + 1) * stride + j] >= dp[i * stride + (j + 1)]) {
+                ++i;
+            } else {
+                ++j;
+            }
+        }
+    }
+
+    for (size_t k = suffix; k-- > 0;) {
+        matches.push_back({n - 1 - k, m - 1 - k});
+    }
+    return matches;
+}
+
+struct EditBlock {
+    size_t baseStart = 0;
+    size_t baseEnd = 0;
+    std::vector<std::string> replacement;
+};
+
+std::vector<EditBlock> diffAgainstBase(const std::vector<std::string>& base,
+                                       const std::vector<std::string>& target) {
+    const auto anchors = lcsPairs(base, target);
+    std::vector<EditBlock> blocks;
+    size_t b = 0;
+    size_t t = 0;
+    for (const auto& pair : anchors) {
+        if (b < pair.first || t < pair.second) {
+            EditBlock blk;
+            blk.baseStart = b;
+            blk.baseEnd = pair.first;
+            for (size_t k = t; k < pair.second; ++k) blk.replacement.push_back(target[k]);
+            blocks.push_back(std::move(blk));
+        }
+        b = pair.first + 1;
+        t = pair.second + 1;
+    }
+    if (b < base.size() || t < target.size()) {
+        EditBlock blk;
+        blk.baseStart = b;
+        blk.baseEnd = base.size();
+        for (size_t k = t; k < target.size(); ++k) blk.replacement.push_back(target[k]);
+        blocks.push_back(std::move(blk));
+    }
+    return blocks;
+}
+
+bool blocksOverlap(const EditBlock& a, const EditBlock& b) {
+    if (a.baseStart == a.baseEnd && b.baseStart == b.baseEnd) return a.baseStart == b.baseStart;
+    if (a.baseStart == a.baseEnd) return a.baseStart > b.baseStart && a.baseStart < b.baseEnd;
+    if (b.baseStart == b.baseEnd) return b.baseStart > a.baseStart && b.baseStart < a.baseEnd;
+    return a.baseStart < b.baseEnd && b.baseStart < a.baseEnd;
+}
+
+} // namespace
+
+MergeOutcome threeWayMerge(const std::vector<std::string>& base,
+                           const std::vector<std::string>& local,
+                           const std::vector<std::string>& remote,
+                           int localCursorRow) {
+    MergeOutcome outcome;
+    if (local == remote) {
+        outcome.lines = local;
+        outcome.origins.assign(local.size(), LineOrigin::Shared);
+        outcome.hadRemoteChanges = (remote != base);
+        return outcome;
+    }
+    if (local == base) {
+        const auto remoteEdits = diffAgainstBase(base, remote);
+        outcome.lines = remote;
+        outcome.origins.assign(remote.size(), LineOrigin::Shared);
+        outcome.hadRemoteChanges = !remoteEdits.empty();
+        int shift = 0;
+        size_t outPos = 0;
+        size_t basePos = 0;
+        for (const auto& blk : remoteEdits) {
+            const size_t unchanged = blk.baseStart - basePos;
+            outPos += unchanged;
+            for (size_t k = 0; k < blk.replacement.size(); ++k) {
+                if (outPos + k < outcome.origins.size()) outcome.origins[outPos + k] = LineOrigin::Agent;
+            }
+            const int removed = static_cast<int>(blk.baseEnd - blk.baseStart);
+            const int added = static_cast<int>(blk.replacement.size());
+            outcome.addedLines += added;
+            outcome.removedLines += removed;
+            if (static_cast<int>(blk.baseStart) <= localCursorRow) shift += (added - removed);
+            outPos += blk.replacement.size();
+            basePos = blk.baseEnd;
+        }
+        outcome.cursorRowShift = shift;
+        return outcome;
+    }
+    if (remote == base) {
+        const auto localEdits = diffAgainstBase(base, local);
+        outcome.lines = local;
+        outcome.origins.assign(local.size(), LineOrigin::Shared);
+        size_t outPos = 0;
+        size_t basePos = 0;
+        for (const auto& blk : localEdits) {
+            outPos += (blk.baseStart - basePos);
+            for (size_t k = 0; k < blk.replacement.size(); ++k) {
+                if (outPos + k < outcome.origins.size()) outcome.origins[outPos + k] = LineOrigin::Human;
+            }
+            outPos += blk.replacement.size();
+            basePos = blk.baseEnd;
+        }
+        return outcome;
+    }
+
+    outcome.hadRemoteChanges = true;
+    const auto localBlocks = diffAgainstBase(base, local);
+    const auto remoteBlocks = diffAgainstBase(base, remote);
+
+    size_t li = 0;
+    size_t ri = 0;
+    size_t basePos = 0;
+    int localRowPos = 0;
+    int cursorShift = 0;
+
+    auto emitBaseUpTo = [&](size_t targetBase) {
+        while (basePos < targetBase && basePos < base.size()) {
+            outcome.lines.push_back(base[basePos]);
+            outcome.origins.push_back(LineOrigin::Shared);
+            ++basePos;
+            ++localRowPos;
+        }
+    };
+
+    while (li < localBlocks.size() || ri < remoteBlocks.size()) {
+        if (li < localBlocks.size() && ri < remoteBlocks.size() &&
+            blocksOverlap(localBlocks[li], remoteBlocks[ri])) {
+            size_t regionStart = std::min(localBlocks[li].baseStart, remoteBlocks[ri].baseStart);
+            size_t regionEnd = std::max(localBlocks[li].baseEnd, remoteBlocks[ri].baseEnd);
+            size_t liEnd = li + 1;
+            size_t riEnd = ri + 1;
+            bool grew = true;
+            while (grew) {
+                grew = false;
+                while (liEnd < localBlocks.size() && localBlocks[liEnd].baseStart <= regionEnd) {
+                    if (localBlocks[liEnd].baseStart < regionEnd ||
+                        (localBlocks[liEnd].baseStart == regionEnd && localBlocks[liEnd].baseEnd == regionEnd)) {
+                        regionEnd = std::max(regionEnd, localBlocks[liEnd].baseEnd);
+                        ++liEnd;
+                        grew = true;
+                    } else {
+                        break;
+                    }
+                }
+                while (riEnd < remoteBlocks.size() && remoteBlocks[riEnd].baseStart <= regionEnd) {
+                    if (remoteBlocks[riEnd].baseStart < regionEnd ||
+                        (remoteBlocks[riEnd].baseStart == regionEnd && remoteBlocks[riEnd].baseEnd == regionEnd)) {
+                        regionEnd = std::max(regionEnd, remoteBlocks[riEnd].baseEnd);
+                        ++riEnd;
+                        grew = true;
+                    } else {
+                        break;
+                    }
+                }
+            }
+
+            emitBaseUpTo(regionStart);
+
+            auto materialize = [&](const std::vector<EditBlock>& list, size_t from, size_t to) {
+                std::vector<std::string> out;
+                size_t cur = regionStart;
+                for (size_t idx = from; idx < to; ++idx) {
+                    while (cur < list[idx].baseStart && cur < base.size()) out.push_back(base[cur++]);
+                    for (const auto& s : list[idx].replacement) out.push_back(s);
+                    cur = list[idx].baseEnd;
+                }
+                while (cur < regionEnd && cur < base.size()) out.push_back(base[cur++]);
+                return out;
+            };
+
+            const auto humanChunk = materialize(localBlocks, li, liEnd);
+            const auto agentChunk = materialize(remoteBlocks, ri, riEnd);
+
+            if (humanChunk == agentChunk) {
+                for (const auto& s : humanChunk) {
+                    outcome.lines.push_back(s);
+                    outcome.origins.push_back(LineOrigin::Shared);
+                }
+            } else {
+                ConflictHunk hunk;
+                hunk.startLine = outcome.lines.size();
+                hunk.humanLines = humanChunk;
+                hunk.agentLines = agentChunk;
+
+                outcome.lines.push_back(kConflictHuman);
+                outcome.origins.push_back(LineOrigin::Conflict);
+                for (const auto& s : humanChunk) {
+                    outcome.lines.push_back(s);
+                    outcome.origins.push_back(LineOrigin::Conflict);
+                }
+                outcome.lines.push_back(kConflictMid);
+                outcome.origins.push_back(LineOrigin::Conflict);
+                for (const auto& s : agentChunk) {
+                    outcome.lines.push_back(s);
+                    outcome.origins.push_back(LineOrigin::Conflict);
+                }
+                outcome.lines.push_back(kConflictAgent);
+                outcome.origins.push_back(LineOrigin::Conflict);
+
+                hunk.endLine = outcome.lines.size();
+                const int extraRows = static_cast<int>(hunk.endLine - hunk.startLine) - static_cast<int>(humanChunk.size());
+                if (localRowPos <= localCursorRow) cursorShift += extraRows;
+                outcome.addedLines += static_cast<int>(agentChunk.size());
+                outcome.conflicts.push_back(std::move(hunk));
+            }
+
+            localRowPos += static_cast<int>(humanChunk.size());
+            basePos = regionEnd;
+            li = liEnd;
+            ri = riEnd;
+        } else {
+            const bool takeLocal =
+                (ri >= remoteBlocks.size()) ||
+                (li < localBlocks.size() &&
+                 (localBlocks[li].baseStart < remoteBlocks[ri].baseStart ||
+                  (localBlocks[li].baseStart == remoteBlocks[ri].baseStart &&
+                   localBlocks[li].baseEnd <= remoteBlocks[ri].baseEnd)));
+            if (takeLocal) {
+                const auto& blk = localBlocks[li++];
+                emitBaseUpTo(blk.baseStart);
+                for (const auto& s : blk.replacement) {
+                    outcome.lines.push_back(s);
+                    outcome.origins.push_back(LineOrigin::Human);
+                }
+                localRowPos += static_cast<int>(blk.replacement.size());
+                basePos = blk.baseEnd;
+            } else {
+                const auto& blk = remoteBlocks[ri++];
+                emitBaseUpTo(blk.baseStart);
+                for (const auto& s : blk.replacement) {
+                    outcome.lines.push_back(s);
+                    outcome.origins.push_back(LineOrigin::Agent);
+                }
+                const int removed = static_cast<int>(blk.baseEnd - blk.baseStart);
+                const int added = static_cast<int>(blk.replacement.size());
+                outcome.addedLines += added;
+                outcome.removedLines += removed;
+                if (localRowPos <= localCursorRow) cursorShift += (added - removed);
+                localRowPos += removed;
+                basePos = blk.baseEnd;
+            }
+        }
+    }
+
+    emitBaseUpTo(base.size());
+    outcome.cursorRowShift = cursorShift;
+    return outcome;
+}
+
+PlanningEditor::PlanningEditor() {
+    m_lines.push_back("");
+    m_origins.push_back(LineOrigin::Shared);
+}
+
+std::string PlanningEditor::defaultFilePath() {
+    const std::string path = GliaPaths::workflowFile();
+    return path;
+}
+
+std::filesystem::path PlanningEditor::collabDirFor(const std::filesystem::path& filePath) {
+    std::error_code ec;
+    const auto absPath = std::filesystem::weakly_canonical(filePath, ec);
+    const std::string key = ec ? filePath.string() : absPath.string();
+    std::ostringstream hex;
+    hex << std::hex << std::setw(16) << std::setfill('0') << fnv1a64(key);
+    return std::filesystem::path(GliaPaths::home()) / "collab" / hex.str();
+}
+
+uint64_t PlanningEditor::hashLines(const std::vector<std::string>& lines) {
+    const std::string joined = joinLines(lines);
+    return fnv1a64(joined);
+}
+
+long long PlanningEditor::nowEpochMs() {
+    const auto now = std::chrono::system_clock::now().time_since_epoch();
+    return std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
+}
+
+std::string PlanningEditor::joinLines(const std::vector<std::string>& lines) {
+    std::string out;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        out += lines[i];
+        out += '\n';
+    }
+    return out;
+}
+
+std::vector<std::string> PlanningEditor::splitLines(const std::string& text) {
+    std::vector<std::string> lines;
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        lines.push_back(line);
+    }
+    if (lines.empty()) lines.push_back("");
+    return lines;
+}
+
+bool PlanningEditor::atomicWriteFile(const std::filesystem::path& target, const std::string& content) {
+    std::error_code ec;
+    if (target.has_parent_path()) std::filesystem::create_directories(target.parent_path(), ec);
+    const uint64_t seq = ++g_tmpCounter;
+    const std::filesystem::path tmp =
+        target.parent_path() / (target.filename().string() + ".glia.tmp." +
+                                std::to_string(currentPid()) + "." + std::to_string(seq));
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) return false;
+        out.write(content.data(), static_cast<std::streamsize>(content.size()));
+        out.flush();
+        if (!out.good()) {
+            out.close();
+            std::filesystem::remove(tmp, ec);
+            return false;
+        }
+    }
+#ifdef _WIN32
+    const std::wstring wTmp = tmp.wstring();
+    const std::wstring wDst = target.wstring();
+    if (MoveFileExW(wTmp.c_str(), wDst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0) return true;
+    std::filesystem::remove(tmp, ec);
+    return false;
+#else
+    std::filesystem::rename(tmp, target, ec);
+    if (!ec) return true;
+    std::filesystem::remove(tmp, ec);
+    return false;
+#endif
+}
+
+bool PlanningEditor::readLinesFromFile(const std::filesystem::path& target, std::vector<std::string>& out) {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(target, ec)) return false;
+    std::ifstream in(target, std::ios::binary);
+    if (!in.is_open()) return false;
+    std::ostringstream buf;
+    buf << in.rdbuf();
+    out = splitLines(buf.str());
+    return true;
+}
+
+void PlanningEditor::writePresence(const std::filesystem::path& filePath, const ActorPresence& presence) {
+    const auto dir = collabDirFor(filePath);
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    const std::string safeActor = sanitizeActorName(presence.actor);
+    const auto target = dir / ("presence." + safeActor + ".dat");
+    std::ostringstream out;
+    out << sanitizeField(presence.actor) << '\t'
+        << sanitizeField(presence.mode) << '\t'
+        << presence.line << '\t'
+        << presence.rev << '\t'
+        << presence.updatedEpochMs << '\t'
+        << sanitizeField(presence.note) << '\n';
+    atomicWriteFile(target, out.str());
+}
+
+std::vector<ActorPresence> PlanningEditor::readPresences(const std::filesystem::path& filePath) {
+    std::vector<ActorPresence> list;
+    const auto dir = collabDirFor(filePath);
+    std::error_code ec;
+    if (!std::filesystem::is_directory(dir, ec)) return list;
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+        if (!entry.is_regular_file(ec)) continue;
+        const std::string name = entry.path().filename().string();
+        if (name.rfind("presence.", 0) != 0 || name.size() < 14 ||
+            name.compare(name.size() - 4, 4, ".dat") != 0) {
+            continue;
+        }
+        std::ifstream in(entry.path());
+        std::string line;
+        if (!std::getline(in, line)) continue;
+        const auto parts = splitTab(line);
+        if (parts.size() < 5) continue;
+        ActorPresence p;
+        p.actor = parts[0];
+        p.mode = parts[1];
+        try {
+            p.line = std::stoi(parts[2]);
+            p.rev = std::stoi(parts[3]);
+            p.updatedEpochMs = std::stoll(parts[4]);
+        } catch (const std::exception&) {
+            continue;
+        }
+        if (parts.size() >= 6) p.note = parts[5];
+        list.push_back(std::move(p));
+    }
+    std::sort(list.begin(), list.end(), [](const ActorPresence& a, const ActorPresence& b) {
+        const bool cmp = a.actor < b.actor;
+        return cmp;
+    });
+    return list;
+}
+
+void PlanningEditor::appendOp(const std::filesystem::path& filePath, const PlanOp& op) {
+    const auto dir = collabDirFor(filePath);
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    const auto logPath = dir / "ops.log";
+    {
+        std::ofstream out(logPath, std::ios::app);
+        if (!out.is_open()) return;
+        out << op.rev << '\t'
+            << sanitizeField(op.actor) << '\t'
+            << op.timestampEpochMs << '\t'
+            << sanitizeField(op.summary) << '\n';
+    }
+    // Keep ops.log bounded cleanly when it grows beyond 2x cap.
+    std::ifstream check(logPath);
+    std::vector<std::string> all;
+    std::string line;
+    while (std::getline(check, line)) {
+        if (!line.empty()) all.push_back(line);
+    }
+    check.close();
+    if (all.size() > kMaxOpsLogLines * 2) {
+        std::ostringstream trimmed;
+        for (size_t i = all.size() - kMaxOpsLogLines; i < all.size(); ++i) trimmed << all[i] << '\n';
+        atomicWriteFile(logPath, trimmed.str());
+    }
+}
+
+std::vector<PlanOp> PlanningEditor::readRecentOps(const std::filesystem::path& filePath, size_t maxEntries) {
+    std::vector<PlanOp> ops;
+    const auto logPath = collabDirFor(filePath) / "ops.log";
+    std::ifstream in(logPath);
+    if (!in.is_open()) return ops;
+    std::string line;
+    while (std::getline(in, line)) {
+        const auto parts = splitTab(line);
+        if (parts.size() < 4) continue;
+        PlanOp op;
+        try {
+            op.rev = std::stoi(parts[0]);
+            op.actor = parts[1];
+            op.timestampEpochMs = std::stoll(parts[2]);
+            op.summary = parts[3];
+            ops.push_back(std::move(op));
+        } catch (const std::exception&) {
+            continue;
+        }
+    }
+    if (ops.size() > maxEntries) {
+        ops.erase(ops.begin(), ops.end() - static_cast<std::ptrdiff_t>(maxEntries));
+    }
+    return ops;
+}
+
+bool PlanningEditor::open(const std::string& path, bool publishHuman) {
+    const std::string resolved = path.empty() ? defaultFilePath() : GliaPaths::expandUser(path);
+    m_path = std::filesystem::path(resolved);
+    std::vector<std::string> disk;
+    if (!readLinesFromFile(m_path, disk)) {
+        disk = {"# Shared Plan", "", "- [ ] Goal", ""};
+        if (!atomicWriteFile(m_path, joinLines(disk))) {
+            m_status = "Unable to create " + m_path.string();
+            return false;
+        }
+    }
+    m_baseLines = disk;
+    m_baseHash = hashLines(m_baseLines);
+    m_lines = disk;
+    m_origins.assign(m_lines.size(), LineOrigin::Shared);
+    m_conflicts.clear();
+    m_undoStack.clear();
+    m_redoStack.clear();
+    m_cursorRow = 0;
+    m_cursorCol = 0;
+    m_dirty = false;
+    m_revision = 1;
+    refreshMetadata();
+    for (const auto& op : m_ops) {
+        if (op.rev >= m_revision) m_revision = op.rev;
+    }
+    recomputeConflictsFromMarkers();
+    if (publishHuman) publishHumanPresence("viewing");
+    m_status = "Opened " + m_path.string() + " (" + std::to_string(m_lines.size()) + " lines)";
+    return true;
+}
+
+const std::filesystem::path& PlanningEditor::filePath() const {
+    const auto& ref = m_path;
+    return ref;
+}
+
+int PlanningEditor::revision() const {
+    const int rev = m_revision;
+    return rev;
+}
+
+bool PlanningEditor::isDirty() const {
+    const bool dirty = m_dirty;
+    return dirty;
+}
+
+bool PlanningEditor::liveSync() const {
+    const bool enabled = m_liveSync;
+    return enabled;
+}
+
+void PlanningEditor::setLiveSync(bool enabled) {
+    m_liveSync = enabled;
+    m_status = m_liveSync ? "Live concurrent sync ON" : "Live concurrent sync OFF";
+}
+
+const std::vector<std::string>& PlanningEditor::lines() const {
+    const auto& ref = m_lines;
+    return ref;
+}
+
+const std::vector<LineOrigin>& PlanningEditor::origins() const {
+    const auto& ref = m_origins;
+    return ref;
+}
+
+const std::vector<ConflictHunk>& PlanningEditor::conflicts() const {
+    const auto& ref = m_conflicts;
+    return ref;
+}
+
+const std::vector<ActorPresence>& PlanningEditor::presences() const {
+    const auto& ref = m_presences;
+    return ref;
+}
+
+const std::vector<PlanOp>& PlanningEditor::recentOps() const {
+    const auto& ref = m_ops;
+    return ref;
+}
+
+int PlanningEditor::cursorRow() const {
+    const int row = m_cursorRow;
+    return row;
+}
+
+int PlanningEditor::cursorCol() const {
+    const int col = m_cursorCol;
+    return col;
+}
+
+const std::string& PlanningEditor::statusMessage() const {
+    const auto& ref = m_status;
+    return ref;
+}
+
+void PlanningEditor::ensureNonEmpty() {
+    if (m_lines.empty()) {
+        m_lines.push_back("");
+        m_origins.push_back(LineOrigin::Shared);
+    }
+    if (m_origins.size() != m_lines.size()) m_origins.resize(m_lines.size(), LineOrigin::Shared);
+}
+
+void PlanningEditor::clampCursor() {
+    ensureNonEmpty();
+    m_cursorRow = std::max(0, std::min(m_cursorRow, static_cast<int>(m_lines.size()) - 1));
+    m_cursorCol = std::max(0, std::min(m_cursorCol, static_cast<int>(m_lines[m_cursorRow].size())));
+}
+
+void PlanningEditor::setCursor(int row, int col) {
+    m_cursorRow = row;
+    m_cursorCol = col;
+    clampCursor();
+}
+
+void PlanningEditor::moveCursor(int dRow, int dCol) {
+    m_cursorRow += dRow;
+    m_cursorCol += dCol;
+    clampCursor();
+}
+
+void PlanningEditor::moveHome() {
+    m_cursorCol = 0;
+}
+
+void PlanningEditor::moveEnd() {
+    clampCursor();
+    m_cursorCol = static_cast<int>(m_lines[m_cursorRow].size());
+}
+
+void PlanningEditor::pushUndo() {
+    m_undoStack.push_back({m_lines, m_cursorRow, m_cursorCol});
+    if (m_undoStack.size() > kMaxUndoSnapshots) m_undoStack.erase(m_undoStack.begin());
+    m_redoStack.clear();
+}
+
+void PlanningEditor::insertChar(char ch) {
+    clampCursor();
+    pushUndo();
+    m_lines[m_cursorRow].insert(static_cast<size_t>(m_cursorCol), 1, ch);
+    m_origins[m_cursorRow] = LineOrigin::Human;
+    ++m_cursorCol;
+    m_dirty = true;
+}
+
+void PlanningEditor::splitLine() {
+    clampCursor();
+    pushUndo();
+    const std::string tail = m_lines[m_cursorRow].substr(static_cast<size_t>(m_cursorCol));
+    m_lines[m_cursorRow].erase(static_cast<size_t>(m_cursorCol));
+    m_origins[m_cursorRow] = LineOrigin::Human;
+    m_lines.insert(m_lines.begin() + m_cursorRow + 1, tail);
+    m_origins.insert(m_origins.begin() + m_cursorRow + 1, LineOrigin::Human);
+    ++m_cursorRow;
+    m_cursorCol = 0;
+    m_dirty = true;
+}
+
+void PlanningEditor::backspace() {
+    clampCursor();
+    if (m_cursorCol > 0) {
+        pushUndo();
+        m_lines[m_cursorRow].erase(static_cast<size_t>(m_cursorCol - 1), 1);
+        m_origins[m_cursorRow] = LineOrigin::Human;
+        --m_cursorCol;
+        m_dirty = true;
+    } else if (m_cursorRow > 0) {
+        pushUndo();
+        const int prevLen = static_cast<int>(m_lines[m_cursorRow - 1].size());
+        m_lines[m_cursorRow - 1] += m_lines[m_cursorRow];
+        m_origins[m_cursorRow - 1] = LineOrigin::Human;
+        m_lines.erase(m_lines.begin() + m_cursorRow);
+        m_origins.erase(m_origins.begin() + m_cursorRow);
+        --m_cursorRow;
+        m_cursorCol = prevLen;
+        m_dirty = true;
+    }
+}
+
+void PlanningEditor::deleteChar() {
+    clampCursor();
+    if (m_cursorCol < static_cast<int>(m_lines[m_cursorRow].size())) {
+        pushUndo();
+        m_lines[m_cursorRow].erase(static_cast<size_t>(m_cursorCol), 1);
+        m_origins[m_cursorRow] = LineOrigin::Human;
+        m_dirty = true;
+    } else if (m_cursorRow + 1 < static_cast<int>(m_lines.size())) {
+        pushUndo();
+        m_lines[m_cursorRow] += m_lines[m_cursorRow + 1];
+        m_origins[m_cursorRow] = LineOrigin::Human;
+        m_lines.erase(m_lines.begin() + m_cursorRow + 1);
+        m_origins.erase(m_origins.begin() + m_cursorRow + 1);
+        m_dirty = true;
+    }
+}
+
+bool PlanningEditor::setLine(int oneBasedLine, const std::string& text) {
+    ensureNonEmpty();
+    if (oneBasedLine < 1 || oneBasedLine > static_cast<int>(m_lines.size())) {
+        m_status = "Line out of range: " + std::to_string(oneBasedLine);
+        return false;
+    }
+    pushUndo();
+    const int idx = oneBasedLine - 1;
+    m_lines[idx] = text;
+    m_origins[idx] = LineOrigin::Human;
+    m_cursorRow = idx;
+    m_cursorCol = static_cast<int>(text.size());
+    m_dirty = true;
+    m_status = "Updated line " + std::to_string(oneBasedLine);
+    return true;
+}
+
+bool PlanningEditor::insertLine(int oneBasedLine, const std::string& text) {
+    ensureNonEmpty();
+    if (oneBasedLine < 1 || oneBasedLine > static_cast<int>(m_lines.size()) + 1) {
+        m_status = "Insert line out of range: " + std::to_string(oneBasedLine);
+        return false;
+    }
+    pushUndo();
+    const int idx = oneBasedLine - 1;
+    m_lines.insert(m_lines.begin() + idx, text);
+    m_origins.insert(m_origins.begin() + idx, LineOrigin::Human);
+    m_cursorRow = idx;
+    m_cursorCol = static_cast<int>(text.size());
+    m_dirty = true;
+    m_status = "Inserted line " + std::to_string(oneBasedLine);
+    return true;
+}
+
+void PlanningEditor::appendLine(const std::string& text) {
+    ensureNonEmpty();
+    pushUndo();
+    if (m_lines.size() == 1 && m_lines[0].empty()) {
+        m_lines[0] = text;
+        m_origins[0] = LineOrigin::Human;
+        m_cursorRow = 0;
+    } else {
+        m_lines.push_back(text);
+        m_origins.push_back(LineOrigin::Human);
+        m_cursorRow = static_cast<int>(m_lines.size()) - 1;
+    }
+    m_cursorCol = static_cast<int>(text.size());
+    m_dirty = true;
+    m_status = "Appended line " + std::to_string(m_cursorRow + 1);
+}
+
+bool PlanningEditor::removeLine(int oneBasedLine) {
+    ensureNonEmpty();
+    if (oneBasedLine < 1 || oneBasedLine > static_cast<int>(m_lines.size())) {
+        m_status = "Remove line out of range: " + std::to_string(oneBasedLine);
+        return false;
+    }
+    pushUndo();
+    const int idx = oneBasedLine - 1;
+    m_lines.erase(m_lines.begin() + idx);
+    m_origins.erase(m_origins.begin() + idx);
+    ensureNonEmpty();
+    m_cursorRow = std::min(idx, static_cast<int>(m_lines.size()) - 1);
+    m_cursorCol = 0;
+    m_dirty = true;
+    m_status = "Removed line " + std::to_string(oneBasedLine);
+    return true;
+}
+
+bool PlanningEditor::undo() {
+    if (m_undoStack.empty()) {
+        m_status = "Nothing to undo";
+        return false;
+    }
+    m_redoStack.push_back({m_lines, m_cursorRow, m_cursorCol});
+    const Snapshot snap = m_undoStack.back();
+    m_undoStack.pop_back();
+    m_lines = snap.lines;
+    m_origins.assign(m_lines.size(), LineOrigin::Human);
+    m_cursorRow = snap.cursorRow;
+    m_cursorCol = snap.cursorCol;
+    clampCursor();
+    recomputeConflictsFromMarkers();
+    m_dirty = (hashLines(m_lines) != m_baseHash);
+    m_status = "Undid edit";
+    return true;
+}
+
+bool PlanningEditor::redo() {
+    if (m_redoStack.empty()) {
+        m_status = "Nothing to redo";
+        return false;
+    }
+    m_undoStack.push_back({m_lines, m_cursorRow, m_cursorCol});
+    const Snapshot snap = m_redoStack.back();
+    m_redoStack.pop_back();
+    m_lines = snap.lines;
+    m_origins.assign(m_lines.size(), LineOrigin::Human);
+    m_cursorRow = snap.cursorRow;
+    m_cursorCol = snap.cursorCol;
+    clampCursor();
+    recomputeConflictsFromMarkers();
+    m_dirty = (hashLines(m_lines) != m_baseHash);
+    m_status = "Redid edit";
+    return true;
+}
+
+void PlanningEditor::recomputeConflictsFromMarkers() {
+    m_conflicts.clear();
+    size_t i = 0;
+    while (i < m_lines.size()) {
+        if (m_lines[i] != kConflictHuman) {
+            ++i;
+            continue;
+        }
+        size_t mid = i + 1;
+        while (mid < m_lines.size() && m_lines[mid] != kConflictMid) ++mid;
+        if (mid >= m_lines.size()) break;
+        size_t end = mid + 1;
+        while (end < m_lines.size() && m_lines[end] != kConflictAgent) ++end;
+        if (end >= m_lines.size()) break;
+        ConflictHunk hunk;
+        hunk.startLine = i;
+        hunk.endLine = end + 1;
+        for (size_t k = i + 1; k < mid; ++k) hunk.humanLines.push_back(m_lines[k]);
+        for (size_t k = mid + 1; k < end; ++k) hunk.agentLines.push_back(m_lines[k]);
+        for (size_t k = i; k <= end && k < m_origins.size(); ++k) m_origins[k] = LineOrigin::Conflict;
+        m_conflicts.push_back(std::move(hunk));
+        i = end + 1;
+    }
+}
+
+void PlanningEditor::refreshMetadata() {
+    m_presences = readPresences(m_path);
+    m_ops = readRecentOps(m_path, 8);
+    std::ostringstream sig;
+    for (const auto& p : m_presences) {
+        sig << p.actor << ':' << p.mode << ':' << p.line << ':' << p.rev << ':' << p.note << '|';
+    }
+    m_lastPresenceSig = sig.str();
+    m_lastOpsCount = m_ops.size();
+}
+
+SyncResult PlanningEditor::syncFromDisk() {
+    SyncResult result;
+    if (m_path.empty()) return result;
+
+    const std::string prevPresenceSig = m_lastPresenceSig;
+    const size_t prevOpsCount = m_lastOpsCount;
+    refreshMetadata();
+    result.presenceChanged = (m_lastPresenceSig != prevPresenceSig || m_lastOpsCount != prevOpsCount);
+    for (const auto& op : m_ops) {
+        if (op.rev > m_revision) m_revision = op.rev;
+    }
+
+    std::vector<std::string> diskLines;
+    if (!readLinesFromFile(m_path, diskLines)) return result;
+    const uint64_t diskHash = hashLines(diskLines);
+    if (diskHash == m_baseHash) return result;
+
+    const bool hadLocalEdits = m_dirty && (hashLines(m_lines) != m_baseHash);
+    const MergeOutcome merged = threeWayMerge(m_baseLines, m_lines, diskLines, m_cursorRow);
+    m_baseLines = diskLines;
+    m_baseHash = diskHash;
+    m_lines = merged.lines;
+    m_origins = merged.origins;
+    m_conflicts = merged.conflicts;
+    ensureNonEmpty();
+    m_cursorRow += merged.cursorRowShift;
+    clampCursor();
+    m_dirty = (hashLines(m_lines) != m_baseHash);
+    ++m_revision;
+
+    result.changed = true;
+    result.merged = hadLocalEdits;
+    result.conflicts = static_cast<int>(m_conflicts.size());
+    if (!m_conflicts.empty()) {
+        result.summary = "Concurrent edit conflict (" + std::to_string(m_conflicts.size()) + " hunk(s)): use c:human, c:agent, or c:both";
+    } else if (hadLocalEdits) {
+        result.summary = "Merged concurrent agent edits (+" + std::to_string(merged.addedLines) + "/-" +
+                         std::to_string(merged.removedLines) + " lines)";
+    } else {
+        result.summary = "Synced agent update (rev " + std::to_string(m_revision) + ")";
+    }
+    m_status = result.summary;
+    return result;
+}
+
+bool PlanningEditor::flushToDisk(const std::string& actor, const std::string& summary) {
+    if (m_path.empty()) return false;
+    // Optimistic lock-free retry loop: merge any concurrent external edit before atomic swap.
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        std::vector<std::string> diskLines;
+        if (readLinesFromFile(m_path, diskLines)) {
+            const uint64_t diskHash = hashLines(diskLines);
+            if (diskHash != m_baseHash) {
+                const MergeOutcome merged = threeWayMerge(m_baseLines, m_lines, diskLines, m_cursorRow);
+                m_baseLines = diskLines;
+                m_baseHash = diskHash;
+                m_lines = merged.lines;
+                m_origins = merged.origins;
+                m_conflicts = merged.conflicts;
+                ensureNonEmpty();
+                m_cursorRow += merged.cursorRowShift;
+                clampCursor();
+            }
+        }
+        const std::string serialized = joinLines(m_lines);
+        const uint64_t targetHash = hashLines(m_lines);
+        if (!atomicWriteFile(m_path, serialized)) {
+            m_status = "Failed to save " + m_path.string();
+            return false;
+        }
+        // Verify another writer did not simultaneously replace with a different snapshot.
+        std::vector<std::string> verifyLines;
+        if (!readLinesFromFile(m_path, verifyLines) || hashLines(verifyLines) == targetHash) {
+            m_baseLines = m_lines;
+            m_baseHash = targetHash;
+            m_dirty = false;
+            ++m_revision;
+            appendOp(m_path, {m_revision, actor, nowEpochMs(), summary});
+            if (actor == "human") publishHumanPresence("viewing");
+            refreshMetadata();
+            if (!m_conflicts.empty()) {
+                m_status = "Saved with " + std::to_string(m_conflicts.size()) + " conflict(s) (rev " +
+                           std::to_string(m_revision) + ")";
+            } else {
+                m_status = "Saved rev " + std::to_string(m_revision);
+            }
+            return true;
+        }
+    }
+    m_status = "Concurrent write contention; run Sync (r)";
+    return false;
+}
+
+bool PlanningEditor::resolveConflict(size_t conflictIndex, ConflictChoice choice) {
+    recomputeConflictsFromMarkers();
+    if (conflictIndex >= m_conflicts.size()) {
+        m_status = "No active conflict to resolve";
+        return false;
+    }
+    pushUndo();
+    const ConflictHunk hunk = m_conflicts[conflictIndex];
+    std::vector<std::string> chosen;
+    LineOrigin origin = LineOrigin::Shared;
+    if (choice == ConflictChoice::Human) {
+        chosen = hunk.humanLines;
+        origin = LineOrigin::Human;
+    } else if (choice == ConflictChoice::Agent) {
+        chosen = hunk.agentLines;
+        origin = LineOrigin::Agent;
+    } else {
+        chosen = hunk.humanLines;
+        chosen.insert(chosen.end(), hunk.agentLines.begin(), hunk.agentLines.end());
+        origin = LineOrigin::Shared;
+    }
+    m_lines.erase(m_lines.begin() + static_cast<std::ptrdiff_t>(hunk.startLine),
+                  m_lines.begin() + static_cast<std::ptrdiff_t>(hunk.endLine));
+    m_origins.erase(m_origins.begin() + static_cast<std::ptrdiff_t>(hunk.startLine),
+                    m_origins.begin() + static_cast<std::ptrdiff_t>(hunk.endLine));
+    m_lines.insert(m_lines.begin() + static_cast<std::ptrdiff_t>(hunk.startLine), chosen.begin(), chosen.end());
+    m_origins.insert(m_origins.begin() + static_cast<std::ptrdiff_t>(hunk.startLine), chosen.size(), origin);
+    ensureNonEmpty();
+    m_cursorRow = static_cast<int>(std::min(hunk.startLine, m_lines.size() - 1));
+    m_cursorCol = 0;
+    recomputeConflictsFromMarkers();
+    m_dirty = true;
+    m_status = "Resolved conflict (" + std::to_string(m_conflicts.size()) + " remaining)";
+    return true;
+}
+
+void PlanningEditor::publishHumanPresence(const std::string& mode, const std::string& note) {
+    if (m_path.empty()) return;
+    ActorPresence p;
+    p.actor = "human";
+    p.mode = mode;
+    p.line = m_cursorRow + 1;
+    p.rev = m_revision;
+    p.note = note;
+    p.updatedEpochMs = nowEpochMs();
+    writePresence(m_path, p);
+}
+
+void PlanningEditor::render(std::ostream& out, int width, const Style& style, bool editing,
+                            bool absoluteTime, bool useUtc) const {
+    const long long nowMs = nowEpochMs();
+    int agentCursorLine = -1;
+    std::string agentSummary = "none active";
+    for (const auto& p : m_presences) {
+        if (p.actor == "human") continue;
+        const long long ageMs = std::max(0LL, nowMs - p.updatedEpochMs);
+        const bool active = ageMs <= kPresenceActiveMs;
+        if (agentCursorLine < 0 || active) {
+            agentCursorLine = p.line;
+            const std::string ageStr = std::to_string(ageMs / 1000) + "s ago";
+            agentSummary = p.actor + " L" + std::to_string(p.line) + " (" +
+                           (active ? p.mode : "idle") +
+                           (p.note.empty() ? "" : ": " + p.note) + ", " + ageStr + ")";
+        }
+    }
+
+    const std::string syncBadge = !m_conflicts.empty()
+                                      ? style.paint(&Theme::error, "CONFLICT (" + std::to_string(m_conflicts.size()) + ")")
+                                      : (m_dirty ? style.paint(&Theme::warning, "MODIFIED")
+                                                 : style.paint(&Theme::success, "SYNCED"));
+    const std::string modeBadge = editing ? style.paint(&Theme::highlight, "EDITING")
+                                          : style.paint(&Theme::header, "VIEW");
+
+    out << "--- Shared Planning Editor ---\n";
+    out << " File: " << m_path.string() << "  |  Rev: " << m_revision
+        << "  |  State: " << syncBadge << "  |  Mode: " << modeBadge
+        << "  |  Live Sync: " << (m_liveSync ? "ON" : "OFF") << "\n";
+    out << " Collaborators: Human L" << (m_cursorRow + 1) << ":" << (m_cursorCol + 1)
+        << "  |  Agent: " << agentSummary << "\n";
+    if (!m_status.empty()) out << " Status: " << m_status << "\n";
+
+    out << " "
+        << link("i", "Enter live multi-line editor (Esc exits, Ctrl+S flushes).", "[i] Edit") << "  "
+        << link("w", "Merge and save immediately.", "[w] Save") << "  "
+        << link("r", "Pull and 3-way merge external agent edits.", "[r] Sync") << "  "
+        << link("a", "Toggle real-time concurrent auto-sync and auto-flush.", "[a] Live:" + std::string(m_liveSync ? "ON" : "OFF")) << "  "
+        << link("f", "Open or create a different plan file.", "[f] File") << "  "
+        << link("u", "Undo last buffer edit.", "[u] Undo") << "  "
+        << link("y", "Redo buffer edit.", "[y] Redo") << "\n";
+
+    if (!m_conflicts.empty()) {
+        out << " " << style.paint(&Theme::error, "Resolve conflict:") << " "
+            << link("c:human", "Keep human lines for the first conflict.", "[c:human] Keep Human") << "  "
+            << link("c:agent", "Keep agent lines for the first conflict.", "[c:agent] Keep Agent") << "  "
+            << link("c:both", "Keep both human and agent lines.", "[c:both] Keep Both") << "\n";
+    }
+
+    const int ruleW = std::max(40, width - 2);
+    out << std::string(static_cast<size_t>(ruleW), '-') << "\n";
+
+    for (size_t i = 0; i < m_lines.size(); ++i) {
+        const int lineNo = static_cast<int>(i) + 1;
+        const LineOrigin orig = (i < m_origins.size()) ? m_origins[i] : LineOrigin::Shared;
+        char badge = ' ';
+        const std::string Theme::*colorPtr = &Theme::dim;
+        if (orig == LineOrigin::Conflict) {
+            badge = '!';
+            colorPtr = &Theme::error;
+        } else if (lineNo == agentCursorLine) {
+            badge = '>';
+            colorPtr = &Theme::warning;
+        } else if (orig == LineOrigin::Agent) {
+            badge = 'A';
+            colorPtr = &Theme::success;
+        } else if (orig == LineOrigin::Human) {
+            badge = 'H';
+            colorPtr = &Theme::header;
+        }
+
+        std::ostringstream num;
+        num << std::setw(4) << lineNo << ' ' << badge << " | ";
+        const std::string gutter = style.paint(colorPtr, num.str());
+
+        if (editing && static_cast<int>(i) == m_cursorRow) {
+            const size_t col = static_cast<size_t>(std::min(m_cursorCol, static_cast<int>(m_lines[i].size())));
+            const std::string before = glia::util::printable(m_lines[i].substr(0, col));
+            const std::string after = glia::util::printable(m_lines[i].substr(col));
+            out << gutter << before << kCursorMark << after << "\n";
+        } else {
+            const std::string text = glia::util::printable(m_lines[i]);
+            const std::string shown = text.empty() ? " " : text;
+            const std::string painted = (orig == LineOrigin::Conflict) ? style.paint(&Theme::error, shown) : shown;
+            out << gutter << link("line:" + std::to_string(lineNo), "Click or enter line:" + std::to_string(lineNo) + " to edit line " + std::to_string(lineNo) + ".", painted) << "\n";
+        }
+    }
+
+    out << std::string(static_cast<size_t>(ruleW), '-') << "\n";
+    out << " Recent Activity:\n";
+    if (m_ops.empty()) {
+        out << "  (No collaborative edits recorded yet. Agents can edit " << m_path.string()
+            << " directly or via `glia plan`.)\n";
+    } else {
+        const size_t start = m_ops.size() > 5 ? m_ops.size() - 5 : 0;
+        for (size_t i = m_ops.size(); i-- > start;) {
+            const auto& op = m_ops[i];
+            const auto tp = std::chrono::system_clock::time_point(std::chrono::milliseconds(op.timestampEpochMs));
+            out << "  [rev " << op.rev << "] " << formatTimestamp(tp, absoluteTime, useUtc)
+                << " (" << op.actor << ") " << op.summary << "\n";
+        }
+    }
+}
+
+} // namespace glia::app

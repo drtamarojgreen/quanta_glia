@@ -210,6 +210,7 @@
   </command>
   <command name="review" description="Search the default wildcard file for stored review terms" type="internal" target="ReviewCommand"/>
   <command name="clean" description="Archive the workflow directory and reset ~/.glia/workflow" type="internal" target="CleanCommand"/>
+  <command name="plan" description="Collaborate concurrently with the TUI planning editor" type="internal" target="PlanCommand"/>
 
   <!-- External Governance -->
   <command name="git-version" description="Verify environment Git capability" type="external" target="git --version"/>

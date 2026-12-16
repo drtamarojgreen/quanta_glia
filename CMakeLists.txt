@@ -50,6 +50,7 @@ set(SOURCES
     src/app/tui/tui_input.cpp
     src/app/tui/tui_container.cpp
     src/app/tui/tui_diff.cpp
+    src/app/tui/tui_planning.cpp
     src/app/tui/tui_screen.cpp
     src/app/annotate_cmd.cpp
     src/app/audit_cmd.cpp
@@ -61,6 +62,7 @@ set(SOURCES
     src/app/glia_score_cmds.cpp
     src/app/glia_qtl_cmd.cpp
     src/app/glia_workflow_cmds.cpp
+    src/app/glia_plan_cmd.cpp
     src/app/genome_cmd.cpp
     src/app/command_loader.cpp
     src/app/command_factory.cpp
@@ -98,6 +100,7 @@ set(GLIA_SOURCES_NO_MAIN
     src/app/glia_score_cmds.cpp
     src/app/glia_qtl_cmd.cpp
     src/app/glia_workflow_cmds.cpp
+    src/app/glia_plan_cmd.cpp
     src/app/glia_init_cmd.cpp
     src/app/harvest_cmd.cpp
     src/app/prune_cmd.cpp
@@ -109,6 +112,7 @@ set(GLIA_SOURCES_NO_MAIN
     src/app/tui/tui_input.cpp
     src/app/tui/tui_container.cpp
     src/app/tui/tui_diff.cpp
+    src/app/tui/tui_planning.cpp
     src/app/tui/tui_screen.cpp
     src/app/audit_cmd.cpp
     src/app/config_cmd.cpp
@@ -205,6 +209,7 @@ add_executable(sorrel_test
     src/app/tui/tui_input.cpp
     src/app/tui/tui_container.cpp
     src/app/tui/tui_diff.cpp
+    src/app/tui/tui_planning.cpp
     src/app/tui/tui_screen.cpp
     src/app/annotate_cmd.cpp
     src/app/audit_cmd.cpp
@@ -215,6 +220,7 @@ add_executable(sorrel_test
     src/app/glia_score_cmds.cpp
     src/app/glia_qtl_cmd.cpp
     src/app/glia_workflow_cmds.cpp
+    src/app/glia_plan_cmd.cpp
     src/util/repo_archive.cpp
     src/util/xml_parser.cpp
     src/util/translator.cpp

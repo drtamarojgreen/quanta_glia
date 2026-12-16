@@ -15,7 +15,7 @@ enum class TuiView {
     Dashboard, Workspace, Notifications, AuditTrail, Explorer,
     Plugins, Changelog, History, Diff,
     Settings, Analytics, Alerts, Benchmarks,
-    Container
+    Container, Planning
 };
 
 struct Toast {

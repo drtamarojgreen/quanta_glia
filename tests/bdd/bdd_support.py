@@ -6,7 +6,10 @@ it uses is a local bare repository, so nothing outside the temporary directory i
 touched.
 """
 import os
-import resource
+try:
+    import resource
+except ImportError:
+    resource = None
 import shutil
 import subprocess
 import tempfile
@@ -19,7 +22,14 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _find_glia():
-    candidates = [os.environ.get("GLIA_BIN"), REPO_ROOT / "build" / "glia", REPO_ROOT / "glia", shutil.which("glia")]
+    candidates = [
+        os.environ.get("GLIA_BIN"),
+        REPO_ROOT / "build" / "glia",
+        REPO_ROOT / "build" / "glia.exe",
+        REPO_ROOT / "glia",
+        REPO_ROOT / "glia.exe",
+        shutil.which("glia"),
+    ]
     for c in candidates:
         if c and Path(c).is_file() and os.access(c, os.X_OK):
             return str(c)
@@ -55,8 +65,9 @@ def _limit_output():
 def glia(home, *args, stdin="", cwd=None, env=None, timeout=30):
     """Runs glia with stdout and stderr captured through a size-limited file."""
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        limit_fn = _limit_output if resource is not None else None
         p = subprocess.run([GLIA, *args], input=stdin.encode(), stdout=out, stderr=err, cwd=str(cwd or home),
-                           env=env or env_for(home), timeout=timeout, preexec_fn=_limit_output)
+                           env=env or env_for(home), timeout=timeout, preexec_fn=limit_fn)
         out.seek(0)
         err.seek(0)
         return subprocess.CompletedProcess(p.args, p.returncode, out.read().decode(errors="replace"),

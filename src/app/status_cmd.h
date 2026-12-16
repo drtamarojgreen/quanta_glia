@@ -5,6 +5,7 @@
 #include "tui/tui_core.h"
 #include "tui/tui_container.h"
 #include "tui/tui_diff.h"
+#include "tui/tui_planning.h"
 #include "tui/tui_screen.h"
 #include "tui/tui_widgets.h"
 #include "tui/tui_input.h"
@@ -53,6 +54,7 @@ private:
                     const std::function<void()>& renderBody);
     // Returns the navigation bar input that closed the page, if any.
     std::string runContainerWorkspace(double health, long long latency_ms);
+    std::string runPlanningPanel(double health, long long latency_ms);
 
     std::unique_ptr<NotificationCenter> m_notifications;
     std::unique_ptr<ThemeManager> m_themes;
@@ -60,6 +62,7 @@ private:
     std::unique_ptr<UndoRedoManager> m_undoRedo;
     std::unique_ptr<MacroRecorder> m_macro;
     std::unique_ptr<ContainerWorkspace> m_container;
+    std::unique_ptr<PlanningEditor> m_planning;
     DiffViewer m_diff;
     std::unique_ptr<Screen> m_screen;
     TuiContext m_context;

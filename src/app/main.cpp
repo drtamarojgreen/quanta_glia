@@ -18,6 +18,7 @@
 #include "prune_cmd.h"
 #include "report_cmd.h"
 #include "glia_workflow_cmds.h"
+#include "glia_plan_cmd.h"
 #include "../config/config.h"
 #include "../core/state.h"
 #include "../cli/cli.h"
@@ -48,6 +49,7 @@ int main(int argc, char** argv) {
     registry.registerCommand(std::make_unique<glia::app::TaskboxCommand>());
     registry.registerCommand(std::make_unique<glia::app::ReviewCommand>());
     registry.registerCommand(std::make_unique<glia::app::CleanCommand>());
+    registry.registerCommand(std::make_unique<glia::app::PlanCommand>());
 
     for (const auto& name : registry.listCommands()) {
         registry.getCommand(name)->setRegistry(&registry);

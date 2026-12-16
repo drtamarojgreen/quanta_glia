@@ -48,6 +48,7 @@ std::string viewLabel(TuiView view, bool abbreviated) {
         case TuiView::Alerts: return "Alerts";
         case TuiView::Benchmarks: return "Benchmarks";
         case TuiView::Container: return "Container";
+        case TuiView::Planning: return "Plan";
     }
     return "";
 }
@@ -79,6 +80,7 @@ struct Feature {
 const std::vector<Feature>& features() {
     static const std::vector<Feature> list = {
         {"1", "Dashboard", "System status, and every command to run.", TuiView::Dashboard},
+        {"0", "Plan", "Shared live editor for concurrent human and agent planning.", TuiView::Planning},
         {"2", "Workspace", "Branch and changes of each repository in workspace/.", TuiView::Workspace},
         {"3", "Notifications", "What happened in this session.", TuiView::Notifications},
         {"4", "Audit Trail", "Everything entered in this session, with times.", TuiView::AuditTrail},
@@ -108,6 +110,7 @@ const std::vector<std::vector<std::string>>& keyRows() {
         {"Up/Down/PgUp/PgDn", "Scroll", "Move through a page that doesn't fit"},
         {"Esc", "Cancel", "Leave a prompt or field as it was, or clear what is typed"},
         {"1-9", "Switch View", "Navigate between TUI dashboards"},
+        {"0", "Plan", "Shared real-time human + agent planning editor (i, w, r, a, f, c:human/agent/both)"},
         {"S A ! *", "More Views", "Settings, Analytics, Alerts, Benchmarks"},
         {"C", "Container", "Edit a repository inside a Docker container"},
         {"< > [ ] R f", "Diff", "In Diff: enter files, switch Host/Container, reload, show only changes"},
@@ -809,6 +812,253 @@ std::string StatusCommand::runContainerWorkspace(double health, long long latenc
     return leaveFor;
 }
 
+std::string StatusCommand::runPlanningPanel(double health, long long latency_ms) {
+    using glia::core::State;
+    if (!m_planning) m_planning = std::make_unique<PlanningEditor>();
+    m_planning->setLiveSync(State::get("tui_plan_live", "1") != "0");
+    if (m_planning->filePath().empty()) {
+        const std::string savedFile = State::get("tui_plan_file", PlanningEditor::defaultFilePath());
+        m_planning->open(savedFile);
+    } else {
+        m_planning->syncFromDisk();
+    }
+
+    bool editing = false;
+    long long lastEditMs = 0;
+
+    const auto buildFrame = [&] {
+        Frame f = makeFrame(TuiView::Planning, TuiMode::Normal, health, latency_ms, [&] {
+            m_planning->render(std::cout, pageWidth(), m_screen->style(), editing,
+                               m_context.absoluteTime, m_context.useUtc);
+        });
+        f.help = editing
+                     ? "Editing live: type text, Enter splits, arrows move, Ctrl+S saves, Ctrl+Z/Y undo/redo, Esc stops editing."
+                     : "Planning: i edits live, w saves, r syncs agent edits, a toggles live sync, f opens file, q returns.";
+        return f;
+    };
+
+    const auto onIdle = [&] {
+        bool updated = false;
+        if (m_planning->liveSync() && m_planning->isDirty() &&
+            PlanningEditor::nowEpochMs() - lastEditMs >= 180) {
+            if (m_planning->flushToDisk("human", "live edit")) updated = true;
+        }
+        const SyncResult sync = m_planning->syncFromDisk();
+        if (sync.changed) {
+            m_notifications->add(sync.summary, sync.conflicts > 0 ? "WARNING" : "INFO");
+            updated = true;
+        }
+        if (sync.presenceChanged) updated = true;
+        return updated;
+    };
+
+    auto maybeFlush = [&](const std::string& summary) {
+        if (m_planning->liveSync()) {
+            m_planning->flushToDisk("human", summary);
+        }
+    };
+
+    auto parsePositive = [](const std::string& raw, int& out) {
+        bool ok = false;
+        try {
+            size_t parsed = 0;
+            const int val = std::stoi(raw, &parsed);
+            if (parsed == raw.size() && val >= 1) {
+                out = val;
+                ok = true;
+            }
+        } catch (const std::exception&) {
+            ok = false;
+        }
+        return ok;
+    };
+
+    std::string leaveFor;
+    std::string next;
+
+    auto enterEditMode = [&] {
+        editing = true;
+        lastEditMs = PlanningEditor::nowEpochMs();
+        m_planning->publishHumanPresence("editing");
+        const std::string navClick = m_screen->editDocument(
+            "Editing live: type text, Enter splits, arrows move, Ctrl+S saves, Ctrl+Z/Y undo/redo, Esc leaves edit mode.",
+            buildFrame,
+            [&](const Screen::DocKey& dk) {
+                switch (dk.kind) {
+                    case Screen::DocKeyKind::Text:
+                        m_planning->insertChar(dk.text);
+                        lastEditMs = PlanningEditor::nowEpochMs();
+                        break;
+                    case Screen::DocKeyKind::Enter:
+                        m_planning->splitLine();
+                        lastEditMs = PlanningEditor::nowEpochMs();
+                        maybeFlush("live edit");
+                        break;
+                    case Screen::DocKeyKind::Backspace:
+                        m_planning->backspace();
+                        lastEditMs = PlanningEditor::nowEpochMs();
+                        break;
+                    case Screen::DocKeyKind::Delete:
+                        m_planning->deleteChar();
+                        lastEditMs = PlanningEditor::nowEpochMs();
+                        break;
+                    case Screen::DocKeyKind::Left: m_planning->moveCursor(0, -1); break;
+                    case Screen::DocKeyKind::Right: m_planning->moveCursor(0, 1); break;
+                    case Screen::DocKeyKind::Up:
+                        m_planning->moveCursor(-1, 0);
+                        m_planning->publishHumanPresence("editing");
+                        break;
+                    case Screen::DocKeyKind::Down:
+                        m_planning->moveCursor(1, 0);
+                        m_planning->publishHumanPresence("editing");
+                        break;
+                    case Screen::DocKeyKind::Home: m_planning->moveHome(); break;
+                    case Screen::DocKeyKind::EndOfLine: m_planning->moveEnd(); break;
+                    case Screen::DocKeyKind::PageUp:
+                        m_planning->moveCursor(-std::max(1, m_screen->visibleRows / 2), 0);
+                        m_planning->publishHumanPresence("editing");
+                        break;
+                    case Screen::DocKeyKind::PageDown:
+                        m_planning->moveCursor(std::max(1, m_screen->visibleRows / 2), 0);
+                        m_planning->publishHumanPresence("editing");
+                        break;
+                    case Screen::DocKeyKind::Save:
+                        m_planning->flushToDisk("human", "save");
+                        break;
+                    case Screen::DocKeyKind::Undo:
+                        m_planning->undo();
+                        lastEditMs = PlanningEditor::nowEpochMs();
+                        break;
+                    case Screen::DocKeyKind::Redo:
+                        m_planning->redo();
+                        lastEditMs = PlanningEditor::nowEpochMs();
+                        break;
+                    case Screen::DocKeyKind::Click:
+                        if (startsWith(dk.clickedInput, "line:")) {
+                            int ln = 0;
+                            if (parsePositive(dk.clickedInput.substr(5), ln)) {
+                                m_planning->setCursor(ln - 1, 0);
+                                m_planning->publishHumanPresence("editing");
+                            }
+                        } else if (!dk.clickedInput.empty()) {
+                            next = dk.clickedInput;
+                            return false;
+                        }
+                        break;
+                }
+                return true;
+            },
+            onIdle, 80);
+        editing = false;
+        if (m_planning->liveSync() && m_planning->isDirty()) {
+            m_planning->flushToDisk("human", "live edit");
+        }
+        m_planning->publishHumanPresence("viewing");
+        if (!navClick.empty()) next = navClick;
+    };
+
+    while (true) {
+        m_planning->syncFromDisk();
+        const std::string key = next.empty() ? m_screen->ask(buildFrame(), "Plan", buildFrame, onIdle, 80) : next;
+        next.clear();
+        if (!std::cin || key == "q" || key == "Q") {
+            if (m_planning->liveSync() && m_planning->isDirty()) m_planning->flushToDisk("human", "exit save");
+            break;
+        }
+        if (key == kNavPrefix + "T") {
+            nextTheme();
+            continue;
+        }
+        if (key == kNavPrefix + "Q" && !confirmQuit()) continue;
+        if (startsWith(key, kNavPrefix) && key != kNavPrefix + "0") {
+            if (m_planning->liveSync() && m_planning->isDirty()) m_planning->flushToDisk("human", "nav save");
+            m_quitting = (key == kNavPrefix + "Q");
+            leaveFor = key;
+            break;
+        }
+        if (key == "i" || key == "I") {
+            if (m_screen->interactive) {
+                enterEditMode();
+            } else {
+                m_notifications->add("Plain mode commands: set:N:TEXT, ins:N:TEXT, add:TEXT, del:N, w, r, a, file:PATH", "INFO");
+            }
+        } else if (startsWith(key, "line:")) {
+            int ln = 0;
+            if (parsePositive(key.substr(5), ln)) {
+                m_planning->setCursor(ln - 1, 0);
+                m_planning->publishHumanPresence("viewing");
+                if (m_screen->interactive) enterEditMode();
+            }
+        } else if (startsWith(key, "set:")) {
+            const std::string rest = key.substr(4);
+            const size_t sep = rest.find(':');
+            int ln = 0;
+            if (sep != std::string::npos && parsePositive(rest.substr(0, sep), ln)) {
+                if (m_planning->setLine(ln, rest.substr(sep + 1))) maybeFlush("set line " + std::to_string(ln));
+            }
+        } else if (startsWith(key, "ins:")) {
+            const std::string rest = key.substr(4);
+            const size_t sep = rest.find(':');
+            int ln = 0;
+            if (sep != std::string::npos && parsePositive(rest.substr(0, sep), ln)) {
+                if (m_planning->insertLine(ln, rest.substr(sep + 1))) maybeFlush("insert line " + std::to_string(ln));
+            }
+        } else if (startsWith(key, "add:")) {
+            m_planning->appendLine(key.substr(4));
+            maybeFlush("append line");
+        } else if (startsWith(key, "del:")) {
+            int ln = 0;
+            if (parsePositive(key.substr(4), ln)) {
+                if (m_planning->removeLine(ln)) maybeFlush("remove line " + std::to_string(ln));
+            }
+        } else if (key == "w" || key == "W") {
+            if (m_planning->flushToDisk("human", "save")) {
+                m_notifications->add(m_planning->statusMessage(), "SUCCESS");
+            } else {
+                m_notifications->add(m_planning->statusMessage(), "ERROR");
+            }
+        } else if (key == "r" || key == "R") {
+            const SyncResult sync = m_planning->syncFromDisk();
+            if (sync.changed) m_notifications->add(sync.summary, sync.conflicts > 0 ? "WARNING" : "INFO");
+        } else if (key == "a" || key == "A") {
+            m_planning->setLiveSync(!m_planning->liveSync());
+            State::set("tui_plan_live", m_planning->liveSync() ? "1" : "0");
+            m_notifications->add(m_planning->statusMessage(), "INFO");
+        } else if (key == "f" || key == "F") {
+            const auto chosen = m_screen->askField(
+                "Plan file path", "Path to shared plan file (blank uses ~/.glia/workflow/workflow.md).", next);
+            if (chosen) {
+                const std::string target = trim(*chosen).empty() ? PlanningEditor::defaultFilePath() : trim(*chosen);
+                if (m_planning->open(target)) {
+                    State::set("tui_plan_file", m_planning->filePath().string());
+                    m_notifications->add("Opened " + m_planning->filePath().string(), "INFO");
+                } else {
+                    m_notifications->add(m_planning->statusMessage(), "ERROR");
+                }
+            }
+        } else if (startsWith(key, "file:")) {
+            const std::string target = trim(key.substr(5));
+            if (m_planning->open(target.empty() ? PlanningEditor::defaultFilePath() : target)) {
+                State::set("tui_plan_file", m_planning->filePath().string());
+                m_notifications->add("Opened " + m_planning->filePath().string(), "INFO");
+            } else {
+                m_notifications->add(m_planning->statusMessage(), "ERROR");
+            }
+        } else if (key == "u" || key == "U") {
+            if (m_planning->undo()) maybeFlush("undo");
+        } else if (key == "y" || key == "Y") {
+            if (m_planning->redo()) maybeFlush("redo");
+        } else if (key == "c:human") {
+            if (m_planning->resolveConflict(0, ConflictChoice::Human)) maybeFlush("resolve conflict (human)");
+        } else if (key == "c:agent") {
+            if (m_planning->resolveConflict(0, ConflictChoice::Agent)) maybeFlush("resolve conflict (agent)");
+        } else if (key == "c:both") {
+            if (m_planning->resolveConflict(0, ConflictChoice::Both)) maybeFlush("resolve conflict (both)");
+        }
+    }
+    return leaveFor;
+}
+
 glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>& args) {
     using glia::util::Translator;
     using glia::util::BenchmarkTimer;
@@ -1286,6 +1536,8 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
             openPalette();
         } else if (input == "C" || input == "c") {
             pending = runContainerWorkspace(health, lastLatency);
+        } else if (input == "0") {
+            pending = runPlanningPanel(health, lastLatency);
         } else if (input == "N" || input == "n") {
             Frame frame = makeFrame(view, mode, health, lastLatency, [&] { renderNotifications(); });
             frame.id = -3;
@@ -1405,7 +1657,7 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
         } else if (startsWith(input, kBmkPrefix)) {
             try {
                 const int target = std::stoi(input.substr(kBmkPrefix.size()));
-                if (target >= 0 && target <= static_cast<int>(TuiView::Container)) {
+                if (target >= 0 && target <= static_cast<int>(TuiView::Planning)) {
                     goTo(static_cast<TuiView>(target));
                     m_notifications->add("Opened bookmark", "INFO");
                 }

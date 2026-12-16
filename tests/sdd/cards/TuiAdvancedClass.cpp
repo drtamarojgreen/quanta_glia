@@ -13,8 +13,10 @@
 #include <vector>
 #include "app/about.h"
 #include "app/command_loader.h"
+#include "app/glia_plan_cmd.h"
 #include "app/status_cmd.h"
 #include "app/tui/tui_diff.h"
+#include "app/tui/tui_planning.h"
 #include "core/state.h"
 #include "util/benchmark_utils.h"
 #include "util/fs_utils.h"
@@ -126,11 +128,11 @@ void advanced_tui_verification() {
     const std::filesystem::path modules = std::filesystem::path(glia::util::findRepoRoot()) / "src" / "app" / "tui";
     int present = 0;
     for (const char* name : {"tui_core.cpp", "tui_widgets.cpp", "tui_input.cpp", "tui_screen.cpp", "tui_container.cpp",
-                             "tui_diff.cpp"}) {
+                             "tui_diff.cpp", "tui_planning.cpp"}) {
         present += std::filesystem::exists(modules / name) ? 1 : 0;
     }
     std::cout << "tui_modules = " << present << std::endl;
-    std::cout << "tui_modular_refactor = " << (present == 6 ? 1 : 0) << std::endl;
+    std::cout << "tui_modular_refactor = " << (present == 7 ? 1 : 0) << std::endl;
 
     // Verify monochrome theme in UTF-8 card mode terminates cleanly without looping
     glia::app::ThemeManager themes;
@@ -241,4 +243,46 @@ void advanced_tui_verification() {
         std::filesystem::remove_all(keyDir, ec);
     }
     std::cout << "tui_phase5_cleanup_verified = " << phase5Ok << std::endl;
+
+    // Planning panel: lock-free concurrent human + agent editing with live 3-way merge and presence
+    int planConcurrentOk = 0;
+    const std::filesystem::path planDir = glia::util::createPrivateDirectory("glia_sdd_plan_");
+    if (!planDir.empty()) {
+        const std::filesystem::path planFile = planDir / "workflow.md";
+        const std::string savedPlanFile = glia::core::State::get("tui_plan_file", "");
+        const std::string savedPlanLive = glia::core::State::get("tui_plan_live", "1");
+        glia::core::State::set("tui_plan_file", planFile.string());
+        glia::core::State::set("tui_plan_live", "1");
+
+        // Agent publishes initial presence and line while human opens panel 0 and adds a line.
+        glia::app::PlanCommand planCmd;
+        planCmd.setOptions({{"--text", "- [ ] Agent milestone"}, {"--actor", "agent-alpha"}, {"--note", "drafting"}});
+        const auto a1 = planCmd.execute({"plan", "append", planFile.string()});
+        const std::string panelOut = dashboard({"0", "set:1:# Concurrent Plan", "add:- [ ] Human milestone", "q"});
+
+        std::vector<std::string> finalLines;
+        const bool readOk = glia::app::PlanningEditor::readLinesFromFile(planFile, finalLines);
+        const std::string joined = glia::app::PlanningEditor::joinLines(finalLines);
+
+        bool noLockFiles = true;
+        std::error_code ec;
+        const auto collabDir = glia::app::PlanningEditor::collabDirFor(planFile);
+        for (const auto& entry : std::filesystem::directory_iterator(collabDir, ec)) {
+            if (entry.path().extension() == ".lock") noLockFiles = false;
+        }
+
+        if (a1.code == glia::core::ExitCode::Success && readOk && noLockFiles &&
+            contains(panelOut, {"Shared Planning Editor", "agent-alpha", "drafting"}) == 1 &&
+            joined.find("# Concurrent Plan") != std::string::npos &&
+            joined.find("- [ ] Agent milestone") != std::string::npos &&
+            joined.find("- [ ] Human milestone") != std::string::npos) {
+            planConcurrentOk = 1;
+        }
+
+        glia::core::State::set("tui_plan_file", savedPlanFile);
+        glia::core::State::set("tui_plan_live", savedPlanLive);
+        std::filesystem::remove_all(collabDir, ec);
+        std::filesystem::remove_all(planDir, ec);
+    }
+    std::cout << "tui_planning_concurrent_edit = " << planConcurrentOk << std::endl;
 }

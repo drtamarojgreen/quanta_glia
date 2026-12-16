@@ -286,6 +286,7 @@ These commands keep a personal development workflow under `~/.glia` (set `GLIA_H
 | `data/bypass.xml` | This repository's justified exceptions to the SDD rules ([details](docs/instructions.md#bypasses)) |
 | `~/.glia/workflow.conf` | Optional stage/template configuration for `workflow.md` |
 | `~/.glia/templates/<name>.conf` | Custom or replacement repository templates |
+| `~/.glia/collab/<hash>/` | Lock-free per-actor presence (`presence.<actor>.dat`) and activity log (`ops.log`) for the Planning panel |
 
 In `workflow.md`, each task line starts with `*` (completed) or `-` (still queued). If the directory or file is missing, it is created from the default C++ template. That template uses the five SDLC stages `requirements`, `design`, `development`, `test` and `maintenance`. Tasks are referenced by stage alias and position: `req`, `des`, `dev`, `test` and `main`, so `dev2` is the second development task.
 
@@ -359,9 +360,30 @@ See the [command reference](docs/instructions.md#repository-task-lists) for the 
 
 **Tests:** `test/test_workflow.cpp` (unit, target `test_workflow`), `tests/bdd/test_workflow_commands.sh` / `tests/bdd/test_workflow_commands_bdd.py` (BDD; the same runner covers the other commands), and the `workflow_commands` SDD card (`tests/sdd/cards/WorkflowCommandsClass.cpp`, facts in `tests/sdd/facts/workflow_commands.facts`).
 
-## 🖥️ Dashboard and Container Workspace
+## 🖥️ Dashboard, Planning Panel, and Container Workspace
 
-Run `glia` without arguments to open the dashboard. In a Linux or macOS terminal it works with the mouse and the keyboard: the top bar opens a page, the bottom line explains what is highlighted, and the page between them scrolls and follows the width of the terminal. `H` lists the keys, `T` changes the color theme, and `Q` quits after asking. On Windows, and in scripts, it prints plain pages and reads typed lines.
+Run `glia` without arguments to open the dashboard. In Linux, macOS, and Windows Virtual Terminal consoles it works interactively with the mouse and keyboard: the top bar opens a page, the bottom line explains what is highlighted, and the page between them scrolls and adapts to the terminal width. `H` lists the keys, `T` changes the color theme, and `Q` quits after asking. When input/output is piped or scripted, it falls back cleanly to plain pages and typed line commands.
+
+**Shared Planning Panel (`0`).** Collaboratively edit a plan in real time with an agent — lock-free and outside the repository (`~/.glia/workflow/workflow.md` by default, with presence and activity stored under `~/.glia/collab/<hash>/`):
+
+![Shared Planning Panel: live multi-line editor showing human edits (H), concurrent agent edits (A and >), live collaborator cursor presence, and recent activity](images/planning.png)
+
+- **Real-time lock-free sync:** Human edits flush atomically and external agent updates (whether via `glia plan` or direct edits to `workflow.md`) merge automatically every 80ms using a 3-way LCS line merge that shifts the human cursor accurately — zero lockfiles are created.
+- **In-place multi-line editing:** Press `i` (or click any line) to edit directly with arrows, Enter, Backspace/Delete, `Ctrl+S`, `Ctrl+Z`/`Ctrl+Y`, and `Esc`. In scripts or plain mode, use `set:N:TEXT`, `ins:N:TEXT`, `add:TEXT`, `del:N`, `w`, `r`, `a`, and `file:PATH`.
+- **Conflict protection:** If both human and agent edit the exact same line concurrently, explicit conflict hunks are shown with one-step resolution buttons (`c:human`, `c:agent`, `c:both`):
+
+![Shared Planning Panel conflict resolution: overlapping line 1 edit marked with conflict hunks and Keep Human, Keep Agent, and Keep Both buttons](images/planning-conflict.png)
+
+Agents can participate directly from the shell with `glia plan`:
+
+```bash
+glia plan status                                                       # revision, conflicts, and live human/agent presence
+glia plan read                                                         # numbered lines with current revision
+glia plan append --actor=claude-agent --note="adding benchmarks" --text="- [ ] Run latency benchmark"
+glia plan edit --line=6 --actor=claude-agent --text="- [x] Multi-line live editor"
+glia plan cursor --line=11 --actor=claude-agent --note="reviewing"     # updates live cursor badge in the TUI
+glia plan patch ~/.glia/workflow/workflow.md --base=base.md --to=revised.md --actor=claude-agent
+```
 
 **Container workspace (`C`).** Edit a repository inside a running Docker container, from the host:
 
@@ -374,9 +396,11 @@ Run `glia` without arguments to open the dashboard. In a Linux or macOS terminal
 5. `U` **Push Changes** lists the changed files for you to choose from, then commits them on `main` and pushes them to origin over SSH, from the host.
 6. `C` **Clean** removes the repository, the archives and the patch from the container.
 
-Compare two files in the container on the Diff page:
+Compare two files in the container — or mix **Host** and **Container** files directly using `[` and `]` (or `host:` / `container:` path prefixes) on the Diff page (`9`):
 
 ![Diff page: two versions of a C++ file side by side, with line numbers and the added and changed lines marked](images/diff.png)
+
+![Diff page comparing Host and Container files side by side with Left: Host and Right: Container source toggles](images/diff-host.png)
 
 Choose what to push, and edit the commit message:
 
@@ -398,9 +422,9 @@ There are seven color themes, including this one for light terminals:
 
 The screenshots use demo data: example repositories, and a stand-in for `docker`.
 
-The [command reference](docs/instructions.md#dashboard) has every key and the details. Some dashboard pages still show fixed text: the [completion plan](docs/tui_enhancements.md#completion-plan-placeholders-and-hard-coded-values) lists them, and what will replace each.
+The [command reference](docs/instructions.md#dashboard) has every key and the details, and [docs/tui_enhancements.md](docs/tui_enhancements.md) records the completed TUI enhancement phases.
 
-**Tests:** `tests/bdd/` drives the dashboard through a real pseudo-terminal, with stand-ins for `docker` and `ssh`. The SDD cards measure it too. `tests/sdd/run_sdd_suite.sh` builds and runs them, and fails if a measurement doesn't match `tests/sdd/facts`.
+**Tests:** `tests/bdd/` (including `test_planning_bdd.py`, `test_diff_bdd.py`, `test_dashboard_bdd.py`, and `test_mouse_bdd.py`) drives the dashboard through both plain scripts and a real pseudo-terminal, with stand-ins for `docker` and `ssh`. The SDD cards measure it too. `tests/sdd/run_sdd_suite.sh` builds and runs them, and fails if a measurement doesn't match `tests/sdd/facts`.
 
 ---
 
