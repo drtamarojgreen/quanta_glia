@@ -738,6 +738,18 @@ void PlanningEditor::setCursor(int row, int col) {
 }
 
 void PlanningEditor::moveCursor(int dRow, int dCol) {
+    clampCursor();
+    if (dRow == 0 && dCol < 0 && m_cursorCol == 0 && m_cursorRow > 0) {
+        --m_cursorRow;
+        m_cursorCol = static_cast<int>(m_lines[m_cursorRow].size());
+        return;
+    }
+    if (dRow == 0 && dCol > 0 && m_cursorCol >= static_cast<int>(m_lines[m_cursorRow].size()) &&
+        m_cursorRow + 1 < static_cast<int>(m_lines.size())) {
+        ++m_cursorRow;
+        m_cursorCol = 0;
+        return;
+    }
     m_cursorRow += dRow;
     m_cursorCol += dCol;
     clampCursor();
@@ -1057,7 +1069,9 @@ bool PlanningEditor::flushToDisk(const std::string& actor, const std::string& su
                 m_status = "Saved with " + std::to_string(m_conflicts.size()) + " overlapping edit(s) (rev " +
                            std::to_string(m_revision) + ")";
             } else {
-                m_status = "Saved rev " + std::to_string(m_revision);
+                const std::string savedAt = formatTimestamp(std::chrono::system_clock::now(), true, false);
+                m_status = "Saved rev " + std::to_string(m_revision) + " (" +
+                           std::to_string(m_lines.size()) + " lines) at " + savedAt;
             }
             return true;
         }
@@ -1141,9 +1155,20 @@ void PlanningEditor::render(std::ostream& out, int width, const Style& style, bo
                                           : style.paint(&Theme::header, "VIEW");
 
     out << "--- Shared Planning Editor ---\n";
-    out << " File: " << m_path.string() << "  |  Rev: " << m_revision
-        << "  |  State: " << syncBadge << "  |  Mode: " << modeBadge
-        << "  |  Live Sync: " << (m_liveSync ? "ON" : "OFF") << "\n";
+    const std::string rawPath = m_path.string();
+    const size_t maxNarrowPath = static_cast<size_t>(std::max(24, width - 10));
+    const std::string shownPath = (width < 96 && rawPath.size() > maxNarrowPath)
+                                      ? ("..." + rawPath.substr(rawPath.size() - (maxNarrowPath - 3)))
+                                      : rawPath;
+    if (width >= 96) {
+        out << " File: " << rawPath << "  |  Rev: " << m_revision
+            << "  |  State: " << syncBadge << "  |  Mode: " << modeBadge
+            << "  |  Live Sync: " << (m_liveSync ? "ON" : "OFF") << "\n";
+    } else {
+        out << " File: " << shownPath << "\n";
+        out << " Rev: " << m_revision << "  |  State: " << syncBadge
+            << "  |  Mode: " << modeBadge << "  |  Live Sync: " << (m_liveSync ? "ON" : "OFF") << "\n";
+    }
     out << " Collaborators: " << style.paint(&Theme::header, "Human L" + std::to_string(m_cursorRow + 1) + ":" + std::to_string(m_cursorCol + 1))
         << "  |  Agent: " << style.paint(&Theme::warning, agentSummary) << "\n";
     if (!m_status.empty()) out << " Status: " << m_status << "\n";
@@ -1155,9 +1180,14 @@ void PlanningEditor::render(std::ostream& out, int width, const Style& style, bo
         << link("a", "Toggle real-time concurrent auto-sync and auto-flush.", "[a] Live:" + std::string(m_liveSync ? "ON" : "OFF")) << "  "
         << link("f", "Open or create a different plan file.", "[f] File") << "  "
         << link("u", "Undo last buffer edit.", "[u] Undo") << "  "
-        << link("y", "Redo buffer edit.", "[y] Redo") << "   "
-        << style.paint(&Theme::header, "[H] Human") << "  "
-        << style.paint(&Theme::warning, "[A] Agent") << "\n";
+        << link("y", "Redo buffer edit.", "[y] Redo");
+    if (width >= 96) {
+        out << "   " << style.paint(&Theme::header, "[H] Human") << "  "
+            << style.paint(&Theme::warning, "[A] Agent") << "\n";
+    } else {
+        out << "\n Colors: " << style.paint(&Theme::header, "[H] Human") << "  "
+            << style.paint(&Theme::warning, "[A] Agent") << "\n";
+    }
 
     if (!m_conflicts.empty()) {
         out << " " << style.paint(&Theme::warning, "Overlapping edit:") << " "
@@ -1167,7 +1197,35 @@ void PlanningEditor::render(std::ostream& out, int width, const Style& style, bo
     }
 
     const int ruleW = std::max(40, width - 2);
+    const int textW = std::max(20, width - 12);
     out << std::string(static_cast<size_t>(ruleW), '-') << "\n";
+
+    // Soft-wraps a printable line into (startOffset, length) segments at word boundaries.
+    auto wrapSpans = [&](const std::string& text) {
+        std::vector<std::pair<size_t, size_t>> spans;
+        if (text.empty()) {
+            spans.push_back({0, 0});
+            return spans;
+        }
+        size_t pos = 0;
+        while (pos < text.size()) {
+            const size_t remain = text.size() - pos;
+            if (remain <= static_cast<size_t>(textW)) {
+                spans.push_back({pos, remain});
+                break;
+            }
+            size_t len = static_cast<size_t>(textW);
+            size_t breakAt = text.rfind(' ', pos + len);
+            if (breakAt != std::string::npos && breakAt > pos + (len / 2)) {
+                len = (breakAt - pos) + 1;  // keep trailing space on the wrapped segment for lossless cursor mapping
+            }
+            spans.push_back({pos, len});
+            pos += len;
+        }
+        return spans;
+    };
+
+    const std::string contGutter = style.paint(&Theme::dim, "        | ");
 
     for (size_t i = 0; i < m_lines.size(); ++i) {
         const int lineNo = static_cast<int>(i) + 1;
@@ -1200,19 +1258,55 @@ void PlanningEditor::render(std::ostream& out, int width, const Style& style, bo
         std::ostringstream num;
         num << std::setw(4) << lineNo << ' ' << badge << " | ";
         const std::string gutter = style.paint(gutterColor, num.str());
+        const std::string text = glia::util::printable(m_lines[i]);
+        const auto spans = wrapSpans(text);
 
         if (editing && static_cast<int>(i) == m_cursorRow) {
-            const size_t col = static_cast<size_t>(std::min(m_cursorCol, static_cast<int>(m_lines[i].size())));
-            const std::string before = glia::util::printable(m_lines[i].substr(0, col));
-            const std::string after = glia::util::printable(m_lines[i].substr(col));
-            const std::string paintedBefore = textColor ? style.paint(textColor, before) : before;
-            const std::string paintedAfter = textColor ? style.paint(textColor, after) : after;
-            out << gutter << paintedBefore << kCursorMark << paintedAfter << "\n";
+            const size_t col = static_cast<size_t>(std::min(m_cursorCol, static_cast<int>(text.size())));
+            size_t cursorSeg = spans.size() - 1;
+            for (size_t s = 0; s < spans.size(); ++s) {
+                const size_t segStart = spans[s].first;
+                const size_t segEnd = segStart + spans[s].second;
+                if (col < segEnd || (col == segEnd && s + 1 == spans.size())) {
+                    cursorSeg = s;
+                    break;
+                }
+            }
+            for (size_t s = 0; s < spans.size(); ++s) {
+                const size_t segStart = spans[s].first;
+                const size_t segLen = spans[s].second;
+                const std::string chunk = text.substr(segStart, segLen);
+                const std::string& rowGutter = (s == 0) ? gutter : contGutter;
+                if (s == cursorSeg) {
+                    const size_t rel = std::min(col - segStart, chunk.size());
+                    const std::string before = chunk.substr(0, rel);
+                    const std::string after = chunk.substr(rel);
+                    const std::string paintedBefore = textColor ? style.paint(textColor, before) : before;
+                    const std::string paintedAfter = textColor ? style.paint(textColor, after) : after;
+                    const std::string padAfter = after.empty() ? " " : "";
+                    out << rowGutter
+                        << link("line:" + std::to_string(lineNo) + ":" + std::to_string(segStart),
+                                "Click to reposition cursor on line " + std::to_string(lineNo) + ".",
+                                paintedBefore + kCursorMark + paintedAfter + padAfter)
+                        << "\n";
+                } else {
+                    const std::string shown = chunk.empty() ? " " : chunk;
+                    const std::string painted = textColor ? style.paint(textColor, shown) : shown;
+                    out << rowGutter << link("line:" + std::to_string(lineNo) + ":" + std::to_string(segStart),
+                                             "Click to place cursor on line " + std::to_string(lineNo) + ".", painted) << "\n";
+                }
+            }
         } else {
-            const std::string text = glia::util::printable(m_lines[i]);
-            const std::string shown = text.empty() ? " " : text;
-            const std::string painted = textColor ? style.paint(textColor, shown) : shown;
-            out << gutter << link("line:" + std::to_string(lineNo), "Click or enter line:" + std::to_string(lineNo) + " to edit line " + std::to_string(lineNo) + ".", painted) << "\n";
+            for (size_t s = 0; s < spans.size(); ++s) {
+                const size_t segStart = spans[s].first;
+                const size_t segLen = spans[s].second;
+                const std::string chunk = text.substr(segStart, segLen);
+                const std::string shown = chunk.empty() ? " " : chunk;
+                const std::string painted = textColor ? style.paint(textColor, shown) : shown;
+                const std::string& rowGutter = (s == 0) ? gutter : contGutter;
+                out << rowGutter << link("line:" + std::to_string(lineNo) + ":" + std::to_string(segStart),
+                                         "Click or enter line:" + std::to_string(lineNo) + " to edit line " + std::to_string(lineNo) + ".", painted) << "\n";
+            }
         }
     }
 

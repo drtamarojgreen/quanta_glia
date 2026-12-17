@@ -107,6 +107,8 @@ void translateWinKey(const KEY_EVENT_RECORD& key) {
     const int reps = std::max(1, static_cast<int>(key.wRepeatCount));
     const WORD vk = key.wVirtualKeyCode;
     const bool shift = (key.dwControlKeyState & SHIFT_PRESSED) != 0;
+    const bool ctrl = (key.dwControlKeyState & (LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED)) != 0;
+    const bool alt = (key.dwControlKeyState & (LEFT_ALT_PRESSED | RIGHT_ALT_PRESSED)) != 0;
     std::string seq;
     if (vk == VK_UP) seq = "\033[A";
     else if (vk == VK_DOWN) seq = "\033[B";
@@ -122,6 +124,11 @@ void translateWinKey(const KEY_EVENT_RECORD& key) {
 
     if (!seq.empty()) {
         for (int i = 0; i < reps; ++i) enqueueWinText(seq);
+        return;
+    }
+    if (ctrl && !alt && vk >= 'A' && vk <= 'Z') {
+        const unsigned char ctrlByte = static_cast<unsigned char>(vk - 'A' + 1);
+        for (int i = 0; i < reps; ++i) winInputQueue.push_back(ctrlByte);
         return;
     }
     const unsigned char ch = static_cast<unsigned char>(key.uChar.AsciiChar);
@@ -323,6 +330,7 @@ public:
         m_hangUp = std::signal(SIGHUP, restoreAndDie);
         m_resize = std::signal(SIGWINCH, noteResize);
         termios raw = savedTerminal;
+        raw.c_iflag &= ~static_cast<tcflag_t>(IXON | IXOFF);
         raw.c_lflag &= ~static_cast<tcflag_t>(ICANON | ECHO | ISIG | IEXTEN);
         raw.c_cc[VMIN] = 1;
         raw.c_cc[VTIME] = 0;
@@ -1009,6 +1017,7 @@ std::string Screen::read(const std::string& prompt, const std::function<void()>&
     const auto raw = hold();
     Size size = terminalSize();
     selection = Selection::Entered;
+    clickedOffset = -1;
     draw(prompt, typed);
     while (true) {
         const Event event = nextEvent(idleTimeoutMs);
@@ -1038,6 +1047,10 @@ std::string Screen::read(const std::string& prompt, const std::function<void()>&
             interrupt();
             return "";
         }
+        if (event.key == Key::Save && m_modal == Modal::None && !m_frame.popup) {
+            selection = Selection::Key;
+            return "ctrl:s";
+        }
         if (event.key == Key::Escape) {
             if (m_modal != Modal::None || m_frame.popup) {
                 selection = Selection::Cancelled;
@@ -1049,6 +1062,7 @@ std::string Screen::read(const std::string& prompt, const std::function<void()>&
         if (event.key == Key::Click) {
             if (const Hit* hit = hitAt(event.row, event.column)) {
                 selection = Selection::Clicked;
+                clickedOffset = std::max(0, event.column - hit->first);
                 focus = hit->input;
                 return focus;
             }
@@ -1174,6 +1188,7 @@ std::string Screen::editDocument(const std::string& help,
     if (!interactive) return "";
     const auto raw = hold();
     m_fieldHelp = help;
+    focus.clear();
     m_editing = true;
     Size size = terminalSize();
     bool redraw = true;
@@ -1227,7 +1242,10 @@ std::string Screen::editDocument(const std::string& help,
             }
             DocKey dk;
             dk.kind = DocKeyKind::Click;
-            if (hit) dk.clickedInput = hit->input;
+            if (hit) {
+                dk.clickedInput = hit->input;
+                dk.clickedOffset = std::max(0, event.column - hit->first);
+            }
             if (!onKey(dk)) done = true;
             continue;
         }

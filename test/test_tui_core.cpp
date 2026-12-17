@@ -359,6 +359,41 @@ void test_planning_lockfree_concurrent_sync_and_cli() {
     std::cout << "test_planning_lockfree_concurrent_sync_and_cli passed" << std::endl;
 }
 
+void test_planning_word_wrap_and_cursor_boundaries() {
+    namespace fs = std::filesystem;
+    const fs::path dir = glia::util::createPrivateDirectory("glia_plan_wrap_");
+    assert(!dir.empty());
+    const fs::path planFile = dir / "wrap_plan.md";
+
+    PlanningEditor editor;
+    assert(editor.open(planFile.string(), false));
+    const std::string longLine =
+        "- [ ] Close running glia window, re-run install.ps1 on Windows, and verify live color-coded Planning edits wrap cleanly across narrow terminals";
+    assert(editor.setLine(1, longLine));
+    assert(editor.setLine(2, "second line"));
+
+    // Cursor wraps across line boundaries cleanly with Left / Right arrows.
+    editor.setCursor(1, 0);
+    editor.moveCursor(0, -1);
+    assert(editor.cursorRow() == 0 && editor.cursorCol() == static_cast<int>(longLine.size()));
+    editor.moveCursor(0, 1);
+    assert(editor.cursorRow() == 1 && editor.cursorCol() == 0);
+
+    // Soft-wrapped render at width 60 preserves trailing text and places kCursorMark in the final wrapped segment.
+    editor.setCursor(0, static_cast<int>(longLine.size()));
+    std::ostringstream out;
+    editor.render(out, 60, Style{}, true, true, false);
+    const std::string rendered = out.str();
+    assert(rendered.find("        | ") != std::string::npos);
+    assert(rendered.find("narrow terminals") != std::string::npos);
+    assert(rendered.find(kCursorMark) != std::string::npos);
+
+    std::error_code ec;
+    fs::remove_all(PlanningEditor::collabDirFor(planFile), ec);
+    fs::remove_all(dir, ec);
+    std::cout << "test_planning_word_wrap_and_cursor_boundaries passed" << std::endl;
+}
+
 int main() {
     test_repository_directory();
     test_undo_redo();
@@ -371,5 +406,6 @@ int main() {
     test_phase5_config_keymap_loading();
     test_planning_three_way_merge_and_cursor_shift();
     test_planning_lockfree_concurrent_sync_and_cli();
+    test_planning_word_wrap_and_cursor_boundaries();
     return 0;
 }

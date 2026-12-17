@@ -833,16 +833,29 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
             m_planning->render(std::cout, pageWidth(), m_screen->style(), editing,
                                m_context.absoluteTime, m_context.useUtc);
         });
+        const Style st = m_screen->style();
+        const std::string modeTag = editing ? st.paint(&Theme::highlight, " EDITING ")
+                                            : st.paint(&Theme::navActive, " PLAN VIEW ");
+        const std::string dirtyTag = m_planning->isDirty() ? st.paint(&Theme::warning, "MODIFIED")
+                                                           : st.paint(&Theme::success, "SYNCED");
+        std::ostringstream sb;
+        sb << modeTag << "  L" << (m_planning->cursorRow() + 1) << ":" << (m_planning->cursorCol() + 1)
+           << "  |  Rev " << m_planning->revision() << "  |  " << dirtyTag;
+        if (!m_planning->statusMessage().empty()) {
+            sb << "  |  " << m_planning->statusMessage();
+        }
+        f.summary = sb.str();
+        f.status = "\n" + f.summary + "\n";
         f.help = editing
                      ? "Editing live: type text, Enter splits, arrows move, Ctrl+S saves, Ctrl+Z/Y undo/redo, Esc stops editing."
-                     : "Planning: i edits live, w saves, r syncs agent edits, a toggles live sync, f opens file, q returns.";
+                     : "Planning: i edits live, Ctrl+S/w saves, r syncs agent edits, a toggles live sync, f opens file, q returns.";
         return f;
     };
 
     const auto onIdle = [&] {
         bool updated = false;
         if (m_planning->liveSync() && m_planning->isDirty() && m_planning->conflicts().empty() &&
-            PlanningEditor::nowEpochMs() - lastEditMs >= 180) {
+            PlanningEditor::nowEpochMs() - lastEditMs >= 500) {
             if (m_planning->flushToDisk("human", "live edit")) updated = true;
         }
         const SyncResult sync = m_planning->syncFromDisk();
@@ -873,6 +886,29 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
             ok = false;
         }
         return ok;
+    };
+
+    auto parseLineTarget = [&](const std::string& spec, int clickOff, int& outRow, int& outCol) {
+        const size_t sep = spec.find(':');
+        int ln = 0;
+        if (!parsePositive(sep == std::string::npos ? spec : spec.substr(0, sep), ln)) return false;
+        outRow = ln - 1;
+        int segStart = 0;
+        if (sep != std::string::npos) {
+            try {
+                segStart = std::max(0, std::stoi(spec.substr(sep + 1)));
+            } catch (const std::exception&) {
+                segStart = 0;
+            }
+        }
+        if (clickOff >= 0) {
+            outCol = segStart + clickOff;
+        } else if (outRow >= 0 && outRow < static_cast<int>(m_planning->lines().size())) {
+            outCol = static_cast<int>(m_planning->lines()[outRow].size());
+        } else {
+            outCol = 0;
+        }
+        return true;
     };
 
     std::string leaveFor;
@@ -925,7 +961,16 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
                         m_planning->publishHumanPresence("editing");
                         break;
                     case Screen::DocKeyKind::Save:
-                        m_planning->flushToDisk("human", "save");
+                        if (m_planning->flushToDisk("human", "save")) {
+                            m_planning->publishHumanPresence("editing");
+                            const auto savedNow = std::chrono::system_clock::now();
+                            m_notifications->add(m_planning->statusMessage(), "SUCCESS");
+                            m_context.auditTrail.push_back({m_planning->statusMessage(),
+                                                            formatTimestamp(savedNow, m_context.absoluteTime, m_context.useUtc),
+                                                            savedNow});
+                        } else {
+                            m_notifications->add(m_planning->statusMessage(), "ERROR");
+                        }
                         break;
                     case Screen::DocKeyKind::Undo:
                         m_planning->undo();
@@ -937,9 +982,10 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
                         break;
                     case Screen::DocKeyKind::Click:
                         if (startsWith(dk.clickedInput, "line:")) {
-                            int ln = 0;
-                            if (parsePositive(dk.clickedInput.substr(5), ln)) {
-                                m_planning->setCursor(ln - 1, 0);
+                            int targetRow = 0;
+                            int targetCol = 0;
+                            if (parseLineTarget(dk.clickedInput.substr(5), dk.clickedOffset, targetRow, targetCol)) {
+                                m_planning->setCursor(targetRow, targetCol);
                                 m_planning->publishHumanPresence("editing");
                             }
                         } else if (!dk.clickedInput.empty()) {
@@ -986,9 +1032,11 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
                 m_notifications->add("Plain mode commands: set:N:TEXT, ins:N:TEXT, add:TEXT, del:N, w, r, a, file:PATH", "INFO");
             }
         } else if (startsWith(key, "line:")) {
-            int ln = 0;
-            if (parsePositive(key.substr(5), ln)) {
-                m_planning->setCursor(ln - 1, 0);
+            int targetRow = 0;
+            int targetCol = 0;
+            const int clickOff = (m_screen->selection == Screen::Selection::Clicked) ? m_screen->clickedOffset : -1;
+            if (parseLineTarget(key.substr(5), clickOff, targetRow, targetCol)) {
+                m_planning->setCursor(targetRow, targetCol);
                 m_planning->publishHumanPresence("viewing");
                 if (m_screen->interactive) enterEditMode();
             }
@@ -1014,9 +1062,13 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
             if (parsePositive(key.substr(4), ln)) {
                 if (m_planning->removeLine(ln)) maybeFlush("remove line " + std::to_string(ln));
             }
-        } else if (key == "w" || key == "W") {
+        } else if (key == "w" || key == "W" || key == "ctrl:s") {
             if (m_planning->flushToDisk("human", "save")) {
+                const auto savedNow = std::chrono::system_clock::now();
                 m_notifications->add(m_planning->statusMessage(), "SUCCESS");
+                m_context.auditTrail.push_back({m_planning->statusMessage(),
+                                                formatTimestamp(savedNow, m_context.absoluteTime, m_context.useUtc),
+                                                savedNow});
             } else {
                 m_notifications->add(m_planning->statusMessage(), "ERROR");
             }

@@ -95,6 +95,7 @@ public:
     // In a dialog, a key that isn't typed into a field is returned at once, as Key.
     enum class Selection { Entered, Clicked, Text, Key, Cancelled };
     Selection selection = Selection::Entered;
+    int clickedOffset = -1;  // column offset inside the last clicked link, or -1
 
     struct Edit {
         bool accepted = false;
@@ -113,6 +114,7 @@ public:
         DocKeyKind kind = DocKeyKind::Text;
         char text = 0;
         std::string clickedInput;
+        int clickedOffset = -1;
     };
     // Multi-line live document editing loop. Returns the clicked nav input that exited, if any.
     std::string editDocument(const std::string& help,
