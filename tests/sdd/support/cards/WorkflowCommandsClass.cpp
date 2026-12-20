@@ -12,6 +12,21 @@ using namespace glia::app;
 namespace glia::test {
 
 namespace {
+std::string quoted(const fs::path& path) {
+    std::string value = path.string();
+#ifdef _WIN32
+    std::string result = "\"";
+    for (const char c : value) {
+        if (c == '"') result += '\\';
+        result += c;
+    }
+    return result + "\"";
+#else
+    std::string result = "'";
+    for (const char c : value) result += c == '\'' ? "'\\''" : std::string(1, c);
+    return result + "'";
+#endif
+}
 std::string slurp(const fs::path& p) {
     std::ifstream f(p);
     std::stringstream ss; ss << f.rdbuf();
@@ -76,8 +91,9 @@ void workflow_commands_verification() {
     fs::create_directories(origin);
     fs::create_directories(scratch);
     std::ofstream(origin / "f.txt") << "one\n";
-    std::string git = "git -C '" + origin.string() + "' -c user.name=t -c user.email=t@t ";
-    std::string setup = "git init -q '" + origin.string() + "' && " + git + "add . && " + git + "commit -qm one";
+    const std::string originArg = quoted(origin);
+    std::string git = "git -C " + originArg + " -c user.name=t -c user.email=t@t ";
+    std::string setup = "git -C " + originArg + " init -q && " + git + "add . && " + git + "commit -qm one";
     std::cout << "workflow_repo_origin_ready = " << (std::system(setup.c_str()) == 0) << std::endl;
     fs::current_path(scratch);
     WorkflowCommand repoCmd;

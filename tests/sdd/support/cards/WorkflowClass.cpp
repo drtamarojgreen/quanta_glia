@@ -18,6 +18,22 @@ namespace fs = std::filesystem;
 
 namespace {
 
+std::string quoted(const fs::path& path) {
+    std::string value = path.string();
+#ifdef _WIN32
+    std::string result = "\"";
+    for (const char c : value) {
+        if (c == '"') result += '\\';
+        result += c;
+    }
+    return result + "\"";
+#else
+    std::string result = "'";
+    for (const char c : value) result += c == '\'' ? "'\\''" : std::string(1, c);
+    return result + "'";
+#endif
+}
+
 std::string runDashboardSession(const std::vector<std::string>& keys) {
     auto globals = glia::app::CommandLoader::loadGlobals(glia::util::findRulesXml());
     glia::util::Translator::load(globals.uiStrings);
@@ -60,12 +76,13 @@ void workflow_verification() {
     fs::create_directories(testRepo);
 
     // Initialize a dummy git repo
-    std::system(("git init " + testRepo.string() + " > /dev/null 2>&1").c_str());
+    const std::string repoArg = quoted(testRepo);
+    std::system(("git -C " + repoArg + " init -q").c_str());
     // The commits below measure glia, not whether this machine has a git identity.
-    std::system(("git -C " + testRepo.string() + " config user.name sdd").c_str());
-    std::system(("git -C " + testRepo.string() + " config user.email sdd@example.com").c_str());
+    std::system(("git -C " + repoArg + " config user.name sdd").c_str());
+    std::system(("git -C " + repoArg + " config user.email sdd@example.com").c_str());
     std::ofstream f(testRepo / "README.md"); f << "test"; f.close();
-    std::system(("cd " + testRepo.string() + " && git add . && git commit -m 'Initial' > /dev/null 2>&1").c_str());
+    std::system(("git -C " + repoArg + " add . && git -C " + repoArg + " commit -m Initial").c_str());
 
     glia::app::WorkspaceStatusCommand statusCmd;
     auto res1 = statusCmd.execute({"workspace-status"});
