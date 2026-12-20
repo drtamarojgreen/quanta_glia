@@ -1,0 +1,6 @@
+Situation: Default
+Is: The agent_utils behavior under test
+Needs: A measured result from the corresponding SDD card
+Needs log_file_path = sorrel_agent_test.log
+Needs test_message = SORREL Logging Test Message
+Results logging_setup_operational_score = 100

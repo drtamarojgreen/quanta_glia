@@ -1,0 +1,48 @@
+# SDD Facts for the workflow, taskbox, review and clean commands
+# Verified empirical results emitted by the same-named card and its support implementation.
+
+Situation: A user tracks an SDLC workflow under ~/.glia/workflow
+Is: The workflow_commands behavior under test
+Needs: A measured result from the corresponding SDD card
+Results workflow_status_code = 0
+Results workflow_dir_created = 1
+Results workflow_sdlc_headings = 5
+Results workflow_cpp_template = 1
+Results workflow_edit_dev2 = 1
+Results workflow_delete_req1 = 1
+Results workflow_add_des = 1
+Results workflow_update_marks_done = 1
+Results workflow_archive_prompted = 1
+Results workflow_archive_dated_dir = 1
+
+Situation: A user creates a task list for a repository with workflow --repo
+Is: The workflow_commands behavior under test
+Needs: A measured result from the corresponding SDD card
+Results workflow_repo_origin_ready = 1
+Results workflow_repo_code = 0
+Results workflow_repo_cloned = 1
+Results workflow_repo_list_custom = 1
+Results workflow_repo_pin_code = 0
+Results workflow_repo_pin_branch = 1
+Results workflow_repo_templates = 4
+
+Situation: A user compares and searches two stored wildcards
+Is: The workflow_commands behavior under test
+Needs: A measured result from the corresponding SDD card
+Results taskbox_env_written = 1
+Results taskbox_compare_code = 0
+Results taskbox_compare_detects_diff = 1
+Results taskbox_search_zero_results_side = 1
+Results taskbox_context_shows_neighbours = 1
+
+Situation: A user reviews a file for stored terms
+Is: The workflow_commands behavior under test
+Needs: A measured result from the corresponding SDD card
+Results review_code = 0
+Results review_terms_reported = 3
+
+Situation: A user cleans the workflow directory
+Is: The workflow_commands behavior under test
+Needs: A measured result from the corresponding SDD card
+Results clean_code = 0
+Results clean_archived_taskbox = 1

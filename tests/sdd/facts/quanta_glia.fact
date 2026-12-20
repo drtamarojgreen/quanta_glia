@@ -1,0 +1,14 @@
+Situation: Default
+Is: The quanta_glia behavior under test
+Needs: A measured result from the corresponding SDD card
+Needs max_repos = 10
+Needs custom_config_path = tests/bdd/custom_config.yaml
+Needs repo_prefix = sorrel_test_repo
+Needs cache_dir = sorrel_cache
+Needs clone_src = sorrel_src_repo
+Results quanta_glia_extraction_operational_score = 100
+Results quanta_glia_max_repos_limit_operational_score = 100
+Results quanta_glia_custom_config_operational_score = 100
+Results quanta_glia_no_target_files_operational_score = 100
+Results quanta_glia_clone_repo_operational_score = 100
+Results quanta_glia_prune_cache_operational_score = 100

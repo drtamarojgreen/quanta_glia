@@ -36,11 +36,16 @@ void logging_setup_verification_card(const std::map<std::string, std::string>& f
 }
 
 int main() {
-    auto facts = FactReader::readFacts("tests/sdd/facts/agent_utils.facts");
+    auto facts = FactReader::readFacts("tests/sdd/facts/agent_utils.fact");
     if (facts.empty()) {
-        std::cerr << "Error: Could not read facts from tests/sdd/facts/agent_utils.facts" << std::endl;
+        std::cerr << "Error: Could not read facts from tests/sdd/facts/agent_utils.fact" << std::endl;
         return 1;
     }
-    logging_setup_verification_card(facts);
-    return 0;
+    std::map<std::string, std::string> measured;
+    {
+        MeasurementRecorder recorder(std::cout);
+        logging_setup_verification_card(facts);
+        measured = recorder.measurements;
+    }
+    return validateMeasurements("tests/sdd/facts/agent_utils.fact", measured);
 }

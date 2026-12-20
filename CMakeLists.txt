@@ -184,16 +184,20 @@ target_include_directories(test_remove_binaries PRIVATE src)
 
 # SDD Test binary
 add_executable(sorrel_test
-    tests/sdd/cards/GliaAppClass.cpp
-    tests/sdd/cards/EnhancementsClass.cpp
-    tests/sdd/cards/WorkflowClass.cpp
-    tests/sdd/cards/WasteClass.cpp
-    tests/sdd/cards/RobustnessClass.cpp
-    tests/sdd/cards/DynamicCommandClass.cpp
-    tests/sdd/cards/ScoringClass.cpp
-    tests/sdd/cards/QtlClass.cpp
-    tests/sdd/cards/TuiAdvancedClass.cpp
-    tests/sdd/cards/WorkflowCommandsClass.cpp
+    tests/sdd/cardrunner.cpp
+    tests/sdd/cards/enhancements.cpp
+    tests/sdd/cards/glia_audit.cpp
+    tests/sdd/cards/qtl.cpp
+    tests/sdd/cards/workflow_commands.cpp
+    tests/sdd/support/cards/EnhancementsClass.cpp
+    tests/sdd/support/cards/WorkflowClass.cpp
+    tests/sdd/support/cards/WasteClass.cpp
+    tests/sdd/support/cards/RobustnessClass.cpp
+    tests/sdd/support/cards/DynamicCommandClass.cpp
+    tests/sdd/support/cards/ScoringClass.cpp
+    tests/sdd/support/cards/QtlClass.cpp
+    tests/sdd/support/cards/TuiAdvancedClass.cpp
+    tests/sdd/support/cards/WorkflowCommandsClass.cpp
     src/app/command.cpp
     src/app/lifecycle.cpp
     src/app/about.cpp
@@ -243,7 +247,21 @@ add_executable(sorrel_test
     src/platform/platform.cpp
 )
 add_dependencies(sorrel_test install_rules)
-target_include_directories(sorrel_test PRIVATE src tests/sdd/cpp tests/sdd/cards)
+target_include_directories(sorrel_test PRIVATE src tests/sdd/cpp tests/sdd/cards tests/sdd/support/cards)
+
+# Standalone cards each match a same-named fact file and validate their Results.
+foreach(card agent_utils evaluators pruner quanta_glia)
+    add_executable(sdd_${card} tests/sdd/cards/${card}.cpp)
+    target_include_directories(sdd_${card} PRIVATE tests/sdd/cpp)
+endforeach()
+
+enable_testing()
+add_test(NAME sdd_glia_cards COMMAND sorrel_test)
+foreach(card agent_utils evaluators pruner quanta_glia)
+    add_test(NAME sdd_${card} COMMAND sdd_${card})
+endforeach()
+set_tests_properties(sdd_glia_cards sdd_agent_utils sdd_evaluators sdd_pruner sdd_quanta_glia
+    PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 if(MINGW)
     target_link_options(sorrel_test PRIVATE -Wl,--stack,16777216)
 endif()

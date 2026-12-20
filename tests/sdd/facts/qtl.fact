@@ -1,0 +1,10 @@
+Situation: Default
+Is: QTL analysis of a generated task set
+Needs: Counts for loaded tasks and detection of a generated violation
+# SDD Facts for QTL Command
+# Verified empirical results for QTL analysis
+
+Results qtl_tasks_loaded > 0
+Results qtl_violation_detection_active = 1
+Results qtl_output_file_created = 1
+Results qtl_report_contains_task_id = 1

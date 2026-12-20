@@ -1,0 +1,7 @@
+Situation: Default
+Is: The environment behavior under test
+Needs: A measured result from the corresponding SDD card
+# Empirical measurements for QuantaGlia System
+
+Results qt6_available = 1
+Results python_available = 1

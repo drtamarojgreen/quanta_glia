@@ -19,7 +19,7 @@ void keyword_validator_verification_card(const std::map<std::string, std::string
     // Using popen to capture output
     FILE* pipe = popen(python_cmd.c_str(), "r");
     if (!pipe) {
-        std::cout << "keyword_validator_operational = 0" << std::endl;
+        std::cout << "keyword_validator_operational_score = 0" << std::endl;
         return;
     }
     char buffer[128];
@@ -44,7 +44,7 @@ void citation_validator_verification_card(const std::map<std::string, std::strin
 
     FILE* pipe = popen(python_cmd.c_str(), "r");
     if (!pipe) {
-        std::cout << "citation_validator_operational = 0" << std::endl;
+        std::cout << "citation_validator_operational_score = 0" << std::endl;
         return;
     }
     char buffer[128];
@@ -58,17 +58,19 @@ void citation_validator_verification_card(const std::map<std::string, std::strin
     std::cout << "citation_validator_operational_score = " << (operational ? 100 : 0) << std::endl;
 }
 
-int main(int argc, char* argv[]) {
-    auto facts = FactReader::readFacts("tests/sdd/facts/evaluators.facts");
+int main() {
+    auto facts = FactReader::readFacts("tests/sdd/facts/evaluators.fact");
     if (facts.empty()) {
-        std::cerr << "Error: Could not read facts from tests/sdd/facts/evaluators.facts" << std::endl;
+        std::cerr << "Error: Could not read facts from tests/sdd/facts/evaluators.fact" << std::endl;
         return 1;
     }
 
-    if (argc > 1 && std::string(argv[1]) == "citation") {
-        citation_validator_verification_card(facts);
-    } else {
+    std::map<std::string, std::string> measured;
+    {
+        MeasurementRecorder recorder(std::cout);
         keyword_validator_verification_card(facts);
+        citation_validator_verification_card(facts);
+        measured = recorder.measurements;
     }
-    return 0;
+    return validateMeasurements("tests/sdd/facts/evaluators.fact", measured);
 }

@@ -13,15 +13,10 @@
 namespace Sorrel::Sdd::Util {
 
 inline std::string trim(const std::string& s) {
-    auto start = s.begin();
-    while (start != s.end() && std::isspace(*start)) {
-        start++;
-    }
-    auto end = s.end();
-    do {
-        end--;
-    } while (std::distance(start, end) > 0 && std::isspace(*end));
-    return std::string(start, end + 1);
+    const auto first = s.find_first_not_of(" \t\r\n\f\v");
+    if (first == std::string::npos) return {};
+    const auto last = s.find_last_not_of(" \t\r\n\f\v");
+    return s.substr(first, last - first + 1);
 }
 
 struct Fact {
@@ -85,25 +80,59 @@ private:
 
 class FactReader {
 public:
-    // Every fact in the file, with its comparison. A line that isn't one is a fact without
-    // a comparison, so that a typing mistake can't switch a check off.
+    // Return only Results constraints. Missing or malformed Situation/Is/Needs/Results
+    // data creates an invalid fact, which the cardrunner reports as an unmet requirement.
     static std::vector<Fact> readAll(const std::string& filepath) {
         std::vector<Fact> facts;
         std::ifstream file(filepath);
+        bool hasSituation = false;
+        bool hasIs = false;
+        bool hasNeeds = false;
+        bool hasResult = false;
+        auto recordMalformedSituation = [&] {
+            if (hasSituation && (!hasIs || !hasNeeds || !hasResult)) {
+                facts.push_back({"", "", "", filepath});
+            }
+        };
         for (std::string line; std::getline(file, line);) {
             if (line.find_first_not_of(" \t\r") == std::string::npos) continue;
             line = trim(line);
-            if (line[0] == '#' || line.find("Situation:") == 0) continue;
-            const size_t level = line.find(' ');
-            const size_t key = level == std::string::npos ? level : line.find(' ', level + 1);
-            const size_t comparison = key == std::string::npos ? key : line.find(' ', key + 1);
-            if (comparison == std::string::npos) {
-                facts.push_back({line, "", "", filepath});
+            if (line[0] == '#') continue;
+            if (line.find("Situation:") == 0) {
+                recordMalformedSituation();
+                hasSituation = line.size() > std::string("Situation:").size();
+                hasIs = hasNeeds = hasResult = false;
                 continue;
             }
-            facts.push_back({line.substr(level + 1, key - level - 1), line.substr(key + 1, comparison - key - 1),
-                             trim(line.substr(comparison + 1)), filepath});
+            if (line.find("Is:") == 0) { hasIs = line.size() > 3; continue; }
+            if (line.find("Needs:") == 0) { hasNeeds = line.size() > 6; continue; }
+            if (line.find("Is ") == 0 || line.find("Needs ") == 0) continue;
+            if (line.find("Results ") != 0 || !hasSituation) {
+                facts.push_back({"", "", "", filepath});
+                continue;
+            }
+            const std::string result = trim(line.substr(std::string("Results ").size()));
+            size_t comparison = std::string::npos;
+            size_t comparisonLength = 0;
+            std::string comparisonValue;
+            for (const std::string& candidate : {"!=", ">=", "<=", "=", ">", "<"}) {
+                const size_t found = result.find(candidate);
+                if (found != std::string::npos && (comparison == std::string::npos || found < comparison)) {
+                    comparison = found;
+                    comparisonLength = candidate.size();
+                    comparisonValue = candidate;
+                }
+            }
+            const std::string key = comparison == std::string::npos ? "" : trim(result.substr(0, comparison));
+            const std::string value = comparison == std::string::npos ? "" : trim(result.substr(comparison + comparisonLength));
+            if (key.empty() || value.empty() || comparisonValue.empty()) {
+                facts.push_back({"", "", "", filepath});
+                continue;
+            }
+            facts.push_back({key, comparisonValue, value, filepath});
+            hasResult = true;
         }
+        recordMalformedSituation();
         return facts;
     }
 
@@ -117,7 +146,7 @@ public:
             std::string trimmed = trim(line);
             if (trimmed.empty() || trimmed[0] == '#' || trimmed.find("Situation:") == 0) continue;
 
-            // Handle "Is key = value", "Needs key = value", "Results key = value"
+            // Results are the expected values. Is/Needs describe the situation and method.
             size_t space_pos = trimmed.find(' ');
             if (space_pos == std::string::npos) continue;
 
@@ -132,6 +161,28 @@ public:
         return facts;
     }
 };
+
+inline int validateMeasurements(const std::string& filepath,
+                                const std::map<std::string, std::string>& measurements) {
+    const auto facts = FactReader::readAll(filepath);
+    if (facts.empty()) {
+        std::cerr << "No Results found in " << filepath << std::endl;
+        return 2;
+    }
+    int mismatched = 0;
+    for (const auto& fact : facts) {
+        const auto measured = measurements.find(fact.key);
+        if (fact.key.empty() || measured == measurements.end()) {
+            ++mismatched;
+            std::cerr << "FACT_NOT_MEASURED " << fact.key << " (" << filepath << ")" << std::endl;
+        } else if (!holds(fact, measured->second)) {
+            ++mismatched;
+            std::cerr << "FACT_MISMATCH " << fact.key << ": expected " << fact.comparison << " " << fact.value
+                      << ", measured " << measured->second << " (" << filepath << ")" << std::endl;
+        }
+    }
+    return mismatched == 0 ? 0 : 1;
+}
 
 } // namespace Sorrel::Sdd::Util
 

@@ -1,0 +1,25 @@
+Situation: Phase III Empirical Verification
+Is: The enhancements behavior under test
+Needs: A measured result from the corresponding SDD card
+# Reference measurements for automated agents
+
+Results config_xml_max_repos = 50
+Results config_xml_kb = /tmp/kb
+Results config_xml_log_level = DEBUG
+
+Results qprocess_output = empirical_success
+
+Results report_src_files = 1
+Results report_tech_stack = .py
+Results report_timestamp_format = 1
+
+Results harvester_files_extracted = 1
+Results harvester_line_count = 1
+Results harvester_forbidden_found = 0
+
+Results harvester_unique_paths = 2
+Results harvester_path_a_exists = 1
+Results harvester_path_b_exists = 1
+
+Results pruner_deps_count = 1
+Results pruner_is_dep_protected = 1

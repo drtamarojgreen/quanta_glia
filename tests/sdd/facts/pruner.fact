@@ -1,0 +1,12 @@
+Situation: Default
+Is: The pruner behavior under test
+Needs: A measured result from the corresponding SDD card
+Needs usage_weight = 0.5
+Needs age_weight = 0.2
+Needs redundancy_weight = 0.2
+Needs ethics_risk_weight = 0.1
+Needs delete_threshold = 0.9
+Needs archive_threshold = 0.7
+Needs review_threshold = 0.5
+Needs max_age_days = 365
+Results pruner_logic_operational_score = 100

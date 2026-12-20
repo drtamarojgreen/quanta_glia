@@ -187,30 +187,23 @@ void cache_pruning_verification_card(const std::map<std::string, std::string>& f
     fs::remove_all(cache_dir);
 }
 
-int main(int argc, char* argv[]) {
-    auto facts = FactReader::readFacts("tests/sdd/facts/quanta_glia.facts");
+int main() {
+    auto facts = FactReader::readFacts("tests/sdd/facts/quanta_glia.fact");
     if (facts.empty()) {
-        std::cerr << "Error: Could not read facts from tests/sdd/facts/quanta_glia.facts" << std::endl;
+        std::cerr << "Error: Could not read facts from tests/sdd/facts/quanta_glia.fact" << std::endl;
         return 1;
     }
 
-    if (argc > 1) {
-        std::string arg = argv[1];
-        if (arg == "max_repos") {
-            max_repos_limit_verification_card(facts);
-        } else if (arg == "custom_config") {
-            custom_config_verification_card(facts);
-        } else if (arg == "no_targets") {
-            no_target_files_verification_card(facts);
-        } else if (arg == "clone") {
-            repo_cloning_verification_card(facts);
-        } else if (arg == "prune") {
-            cache_pruning_verification_card(facts);
-        } else {
-            quanta_glia_extraction_card(facts);
-        }
-    } else {
+    std::map<std::string, std::string> measured;
+    {
+        MeasurementRecorder recorder(std::cout);
         quanta_glia_extraction_card(facts);
+        max_repos_limit_verification_card(facts);
+        custom_config_verification_card(facts);
+        no_target_files_verification_card(facts);
+        repo_cloning_verification_card(facts);
+        cache_pruning_verification_card(facts);
+        measured = recorder.measurements;
     }
-    return 0;
+    return validateMeasurements("tests/sdd/facts/quanta_glia.fact", measured);
 }

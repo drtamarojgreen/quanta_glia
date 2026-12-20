@@ -1,0 +1,9 @@
+Situation: Default
+Is: The evaluators behavior under test
+Needs: A measured result from the corresponding SDD card
+Needs keyword_target = fox
+Needs keyword_text = The quick brown fox.
+Needs citation_min_count = 2
+Needs citation_text = See ref [1] and [2].
+Results keyword_validator_operational_score = 100
+Results citation_validator_operational_score = 100
