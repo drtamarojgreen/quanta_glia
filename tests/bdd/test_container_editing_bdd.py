@@ -28,7 +28,7 @@ def read_config(home):
 
 def open_page(open_terminal, **options):
     t = open_terminal(**options)
-    t.click("C Container")
+    t.pick("C Container")
     t.wait("- Container Workspace -")
     return t
 
@@ -126,9 +126,9 @@ def test_clicking_elsewhere_keeps_the_text_and_goes_there(open_terminal):
     t.wait("Help: The commit to start from")
     t.send("abcd")
     wait_value(t, "3 Commit hash", "abcd")
-    t.click("1 Dashboard")
+    t.pick("1 Dashboard")
     t.wait("- Commands -")
-    t.click("C Container")
+    t.pick("C Container")
     t.wait("- Container Workspace -")
     assert (value_under(t, "1 Container ID"), value_under(t, "3 Commit hash")) == ("box1", "abcd")
 
@@ -320,7 +320,7 @@ def test_a_session_from_setup_to_clean(box, home, open_terminal, tmp_path):
     t.wait("Ready to edit")
     t.click("W Save config")
     t.wait("Saved glia_container.yaml")
-    t.click("Q Quit")
+    t.pick("Q Quit")
     t.click("y Quit")
     assert t.process.wait(timeout=8) == 0
 

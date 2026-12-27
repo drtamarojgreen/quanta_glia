@@ -1,6 +1,7 @@
 #include "command.h"
 #include "command_loader.h"
 #include "command_factory.h"
+#include "plugins.h"
 #include "../util/benchmark_utils.h"
 #include "glia_git_cmds.h"
 #include "glia_workspace_cmds.h"
@@ -128,6 +129,8 @@ int main(int argc, char** argv) {
         for (const auto& name : registry.listCommands()) {
             registry.getCommand(name)->setRegistry(&registry);
         }
+        // Only now, so that a plugin which is turned on later has the registry too.
+        registry.turnOffPlugins(plugins::turnedOff());
 
         glia::cli::ArgumentParser parser;
         parser.parse(argc, argv);
@@ -152,6 +155,8 @@ int main(int argc, char** argv) {
             State::save(appCfg.statePath);
         } else {
             std::cerr << Translator::t("msg_error") << ": " << cmdName << "\n";
+            const std::string plugin = registry.pluginOffWith(cmdName);
+            if (!plugin.empty()) std::cerr << "The plugin " << plugin << " is turned off. Turn it on in File > Plugins.\n";
             std::error_code ec;
             if (!std::filesystem::exists(rulesPath, ec)) {
                 std::cerr << "No rules found at " << rulesPath << ". Build glia to install them.\n";

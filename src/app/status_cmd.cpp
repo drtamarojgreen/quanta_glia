@@ -1,8 +1,11 @@
 #include "status_cmd.h"
 #include "glia_score_cmds.h"
+#include "glia_workspace_cmds.h"
 #include "../cli/cli.h"
 #include "../util/translator.h"
+#include "../util/i18n.h"
 #include "../util/string_utils.h"
+#include "../util/unicode.h"
 #include "../util/xml_parser.h"
 #include "../util/benchmark_utils.h"
 #include "../util/fs_utils.h"
@@ -32,6 +35,10 @@ namespace glia::app {
 using glia::util::printable;
 using glia::util::startsWith;
 using glia::util::trim;
+using glia::util::i18n::mark;
+using glia::util::i18n::tr;
+using glia::util::i18n::trCount;
+using glia::util::i18n::trText;
 
 namespace {
 std::string viewLabel(TuiView view, bool abbreviated) {
@@ -58,19 +65,6 @@ std::string viewLabel(TuiView view, bool abbreviated) {
 // Selecting a feature in the navigation bar enters its key with this prefix, so that it
 // means the same on pages that have keys of their own.
 const std::string kNavPrefix = "nav:";
-
-// Themes listed in the settings enter their name with this prefix.
-const std::string kThemePrefix = "theme:";
-
-// Palette entries enter the command's name with this prefix.
-const std::string kRunPrefix = "run:";
-
-// Settings controls enter their setting name with this prefix.
-const std::string kSetPrefix = "set:";
-const std::string kAckPrefix = "ack:";
-const std::string kFilterPrefix = "filter:";
-const std::string kBmkPrefix = "bmk:";
-const std::string kUnbmkPrefix = "unbmk:";
 
 struct Feature {
     std::string key;
@@ -104,6 +98,60 @@ const std::vector<Feature>& features() {
     return list;
 }
 
+// The menus of the features, each with the keys of its items in order.
+struct MenuGroup {
+    const char* title;
+    const char* keys;
+};
+constexpr MenuGroup kMenuGroups[] = {
+    {mark("Work"), "102C9"},
+    {mark("Monitor"), "A!348*"},
+    {mark("Reference"), "567HP"},
+    {mark("Session"), "SITLQ"},
+};
+
+// What only a terminal's menu has, besides the features.
+const std::vector<Feature>& menuActions() {
+    static const std::vector<Feature> list = {
+        {"I", mark("Language"), mark("Choose the language of the interface."), std::nullopt},
+        {"L", mark("Lock"), mark("Hide the screen until the PIN is entered."), std::nullopt},
+    };
+    return list;
+}
+
+const Feature* featureWithKey(const std::string& key) {
+    for (const auto* list : {&features(), &menuActions()}) {
+        for (const auto& feature : *list) {
+            if (feature.key == key) return &feature;
+        }
+    }
+    return nullptr;
+}
+
+std::string keyOf(TuiView view) {
+    for (const auto& feature : features()) {
+        if (feature.view == view) return feature.key;
+    }
+    return "";
+}
+
+std::string viewTitle(TuiView view) {
+    const std::string name = viewLabel(view, false);
+    return tr(name);
+}
+
+// What was entered, by the name it has in the menu.
+std::string actionName(const std::string& input) {
+    const std::string shown = printable(input);
+    if (input.size() != 1) return shown;
+    std::string key = input;
+    if (key[0] >= 'a' && key[0] <= 'z' && std::string("achiqst").find(key) != std::string::npos) {
+        key[0] = static_cast<char>(key[0] - 'a' + 'A');
+    }
+    const Feature* feature = featureWithKey(key);
+    return feature ? key + "  " + tr(feature->label) : shown;
+}
+
 const std::vector<std::vector<std::string>>& keyRows() {
     static const std::vector<std::vector<std::string>> rows = {
         {"Mouse", "Select", "Click the top bar, a field, a button or a command. The wheel scrolls"},
@@ -129,14 +177,28 @@ const std::vector<std::vector<std::string>>& keyRows() {
     return rows;
 }
 
+// The keys in a terminal, where the menus stand in for the top bar.
+const std::vector<std::vector<std::string>>& terminalKeyRows() {
+    static const std::vector<std::vector<std::string>> rows = [] {
+        std::vector<std::vector<std::string>> list = {
+            {"F10/F9", "Menus", "Open the menus. A click on a title works too"},
+            {"Ctrl+O", "Browse", "Open the file browser, for the field or for any file"},
+        };
+        for (auto row : keyRows()) {
+            if (row[0] == "Mouse") row[2] = "Click a menu, a field, a button or a command. The wheel scrolls";
+            else if (row[0] == "Left/Right") row[2] = "Open the menus, or move to the next one";
+            else if (row[0] == "1-9") row[2] = "Navigate between the panels";
+            else if (row[0] == "E") list.push_back({"I", "Language", "Choose the language, also with lang:CODE"});
+            else if (row[0] == "V") list.push_back({"m / M", "Macro", "Record or stop a macro, and play it"});
+            list.push_back(row);
+        }
+        return list;
+    }();
+    return rows;
+}
+
 // Files in the push dialog enter their number with this prefix.
 const std::string kFilePrefix = "file:";
-
-struct SystemCheck {
-    std::string module;
-    bool ok;
-    std::string status;
-};
 
 std::vector<SystemCheck> runSystemChecks() {
     namespace fs = std::filesystem;
@@ -194,9 +256,13 @@ void StatusCommand::printHelp(std::ostream& out) {
         out << "  " << name << std::string(name.size() < 27 ? 27 - name.size() : 1, ' ') << text << "\n";
     };
     out << "Dashboard keys (then Enter) and mouse:\n";
-    for (const auto& key : keyRows()) row(key[0], key[2]);
-    out << "\nDashboard features, in the top bar:\n";
-    for (const auto& feature : features()) row(feature.key + ": " + feature.label, feature.help);
+    for (const auto& key : terminalKeyRows()) row(key[0], key[2]);
+    out << "\nDashboard features, in the menus:\n";
+    for (const auto* list : {&features(), &menuActions()}) {
+        for (const auto& feature : *list) row(feature.key + ": " + feature.label, feature.help);
+    }
+    row("File menu", "Browse files, select plugins, and load, save, save as or clear a configuration.");
+    row("Macro menu", "Load, record, play or save a macro.");
     out << "\nContainer workspace (C in the dashboard):\n";
     for (const auto& field : ContainerWorkspace::fieldInfo()) row(field.key + ": " + field.label, field.help);
     for (const auto& button : ContainerWorkspace::buttonInfo()) row(button.key + ": " + button.label, button.help);
@@ -272,58 +338,246 @@ void StatusCommand::renderBenchmarks() {
     std::cout << " CPU time:      " << glia::platform::Environment::getCpuUsage() << "s\n";
 }
 
+std::vector<panels::CommandInfo> StatusCommand::commandList() const {
+    std::vector<panels::CommandInfo> list;
+    if (!m_registry) return list;
+    auto names = m_registry->listCommands();
+    std::sort(names.begin(), names.end());
+    for (const auto& name : names) {
+        Command* command = m_registry->getCommand(name);
+        list.push_back({name, command->description(), command->metadata().plugin});
+    }
+    return list;
+}
+
+std::vector<panels::Alert> StatusCommand::collectAlerts(double health) const {
+    glia::config::Config config;
+    config.load("config.yaml");
+    std::vector<panels::Alert> list;
+    auto add = [&](const std::string& id, const std::string& source, const std::string& level) {
+        const bool acknowledged = m_context.acknowledgedAlerts.count(id) > 0;
+        list.push_back({id, source, level, acknowledged});
+    };
+    for (const auto& check : runSystemChecks()) {
+        if (!check.ok) add("CHK:" + check.module, check.module, "WARNING");
+    }
+    if (health >= 0 && health < config.alertHealthMin) add("HEALTH", "SystemHealth", "CRITICAL");
+    int failed = 0;
+    for (const auto& entry : glia::trigger::TriggerEngine::load()) {
+        if (entry.exitCode != 0) ++failed;
+    }
+    if (failed >= config.alertFailureLimit) add("FAILURES", "CommandHistory", "WARNING");
+    return list;
+}
+
+void StatusCommand::inspectWorkspace() {
+    m_workspace = panels::Workspace();
+    auto* command = m_registry ? dynamic_cast<WorkspaceStatusCommand*>(m_registry->getCommand("workspace-status")) : nullptr;
+    if (!command) return;
+    try {
+        m_workspace = command->inspect();
+    } catch (const std::exception& e) {
+        m_workspace.registered = true;
+        m_notifications->add(std::string("Unable to read the workspace: ") + e.what(), "ERROR");
+    }
+}
+
+Panel StatusCommand::palettePanel(const std::string& query) const {
+    std::vector<panels::CommandInfo> found;
+    for (const auto& command : commandList()) {
+        if (glia::util::fuzzyMatch(query, command.name)) found.push_back(command);
+    }
+    std::vector<panels::Bookmark> saved;
+    for (const auto& id : m_context.bookmarks) {
+        int value = -1;
+        try {
+            value = std::stoi(id);
+        } catch (const std::exception&) {
+            value = -1;
+        }
+        const std::string label = value < 0 ? "" : viewLabel(static_cast<TuiView>(value), false);
+        if (!label.empty()) saved.push_back({id, tr(label)});
+    }
+    const Style style = m_screen->style();
+    return m_screen->arrange(true, [&](const PanelSpace& space) {
+        Panel panel = panels::palette(space, style, query, found, saved);
+        return panel;
+    });
+}
+
+// The data is read once, and then written for the space, which can take two tries.
+Panel StatusCommand::viewPanel(TuiView view, double health, const DiffViewer::Editing* editing) const {
+    using glia::trigger::TriggerEngine;
+    using glia::util::BenchmarkTimer;
+    using glia::platform::Environment;
+    const Style style = m_screen->style();
+    const auto fill = [&](const std::function<Panel(const PanelSpace&)>& write, bool hasSide = true) {
+        Panel panel = m_screen->arrange(hasSide, write);
+        return panel;
+    };
+    const auto& toasts = m_notifications->history();
+    switch (view) {
+        case TuiView::Workspace:
+            return fill([&](const PanelSpace& space) {
+                Panel panel = panels::workspace(space, style, m_workspace);
+                return panel;
+            });
+        case TuiView::Notifications:
+            return fill([&](const PanelSpace& space) {
+                Panel panel = panels::notifications(space, style, toasts, m_context);
+                return panel;
+            });
+        case TuiView::AuditTrail: {
+            const auto ledger = glia::audit::Audit::search(m_context.auditFilter);
+            return fill([&](const PanelSpace& space) {
+                Panel panel = panels::auditTrail(space, style, m_context, ledger, actionName);
+                return panel;
+            });
+        }
+        case TuiView::History: {
+            const auto recorded = TriggerEngine::load();
+            const auto list = commandList();
+            return fill([&](const PanelSpace& space) {
+                Panel panel = panels::history(space, style, m_context, recorded, list);
+                return panel;
+            });
+        }
+        case TuiView::Analytics: {
+            const auto recorded = TriggerEngine::load();
+            return fill([&](const PanelSpace& space) {
+                Panel panel = panels::analytics(space, style, m_context, recorded);
+                return panel;
+            });
+        }
+        case TuiView::Alerts: {
+            glia::config::Config config;
+            config.load("config.yaml");
+            const auto list = collectAlerts(health);
+            const std::string opened = formatTimestamp(std::chrono::system_clock::now(), m_context.absoluteTime, m_context.useUtc);
+            return fill([&](const PanelSpace& space) {
+                Panel panel = panels::alerts(space, style, list, opened, config.alertHealthMin, config.alertFailureLimit);
+                return panel;
+            });
+        }
+        case TuiView::Benchmarks: {
+            const panels::Timings timings{BenchmarkTimer::get("boot"), BenchmarkTimer::get("xml_parse"), BenchmarkTimer::get("tui_init"),
+                                          Environment::getMemoryUsage(), Environment::getCpuUsage(),
+                                          m_screen->terminalRows(), m_screen->terminalColumns()};
+            return fill([&](const PanelSpace& space) {
+                Panel panel = panels::benchmarks(space, style, timings);
+                return panel;
+            });
+        }
+        case TuiView::Explorer: {
+            const std::string path = glia::util::findRulesXml();
+            const auto root = glia::util::XmlParser::parse(path);
+            return fill([&](const PanelSpace& space) {
+                Panel panel = panels::explorer(space, style, root, path);
+                return panel;
+            });
+        }
+        case TuiView::Plugins: {
+            const auto list = commandList();
+            const auto recorded = TriggerEngine::load();
+            // The descriptions need the width more than a side would.
+            return fill([&](const PanelSpace& space) {
+                Panel panel = panels::commands(space, style, list, recorded);
+                return panel;
+            }, false);
+        }
+        case TuiView::Changelog: {
+            std::ifstream file("CHANGELOG.md");
+            const bool builtIn = !file.is_open();
+            std::stringstream text;
+            if (builtIn) text << builtInChangelog();
+            else text << file.rdbuf();
+            const std::string notes = text.str();
+            return fill([&](const PanelSpace& space) {
+                Panel panel = panels::changelog(space, style, notes, builtIn);
+                return panel;
+            });
+        }
+        case TuiView::Settings: {
+            const auto languages = glia::util::i18n::languages();
+            size_t on = 0;
+            for (const auto& plugin : m_plugins) on += m_pluginsOff.count(plugin.name) == 0 ? 1 : 0;
+            return fill([&](const PanelSpace& space) {
+                Panel panel = panels::settings(space, style, *m_themes, m_context, languages, m_plugins.size(), on);
+                return panel;
+            });
+        }
+        case TuiView::Diff: {
+            const std::string& id = m_container->fields.containerId;
+            return fill([&](const PanelSpace& space) {
+                Panel panel = m_diff.panel(space, style, id, editing);
+                return panel;
+            }, false);
+        }
+        case TuiView::Dashboard:
+        case TuiView::Container:
+        case TuiView::Planning:
+            break;
+    }
+    static const std::vector<std::string> tasks = {
+        mark("Open the Workspace: press F10 then 2, or type 2 and Enter."), mark("Open the Command Palette with P."),
+        mark("Switch themes with T."), mark("Undo navigation with u."), mark("Enter Vim mode with V."),
+        mark("See the cheat sheet with H.")};
+    const size_t step = static_cast<size_t>(m_context.tutorialStep);
+    const std::string task = step < tasks.size() ? tasks[step] : "";
+    const auto list = commandList();
+    const auto checks = runSystemChecks();
+    return fill([&](const PanelSpace& space) {
+        Panel panel = panels::dashboard(space, style, list, checks, health, toasts, m_context, task, tasks.size());
+        return panel;
+    });
+}
+
+void StatusCommand::useLanguage(const std::string& code) {
+    namespace i18n = glia::util::i18n;
+    if (!i18n::setLanguage(code)) {
+        m_notifications->add("No such language: " + printable(code), "WARNING");
+    } else if (!i18n::saveLanguage()) {
+        m_notifications->add("Language changed, but it couldn't be saved", "WARNING");
+    } else {
+        m_notifications->add("Language set to " + i18n::language().name, "INFO");
+    }
+}
+
+void StatusCommand::chooseLanguage(const std::function<Frame()>& page) {
+    namespace i18n = glia::util::i18n;
+    const auto list = i18n::languages();
+    const auto dialog = [&] {
+        Frame frame = page();
+        const Style style = m_screen->style();
+        Popup popup;
+        popup.title = tr("Language");
+        const int width = std::min(36, m_screen->popupColumns());
+        for (const auto& item : list) {
+            const bool current = item.code == i18n::language().code;
+            const std::string text = padText(fitText((current ? "(*) " : "( ) ") + padText(item.code, 6) + item.name, width), width);
+            popup.body += link(kLanguagePrefix + item.code, tr("Use {0} for the interface.", {item.name}),
+                               current ? style.bold(text) : text) + "\n";
+        }
+        popup.buttons = {{"n", tr("Cancel"), tr("Go back. Nothing is changed."), false}};
+        popup.focus = kLanguagePrefix + i18n::language().code;
+        frame.popup = popup;
+        frame.fields.clear();
+        frame.help = tr("Up/Down picks a language and Enter uses it. Esc goes back.");
+        return frame;
+    };
+    while (true) {
+        const std::string picked = m_screen->ask(dialog(), "", dialog);
+        if (!std::cin || picked.empty() || picked == "n" || picked == "N") return;
+        if (startsWith(picked, kLanguagePrefix)) {
+            useLanguage(picked.substr(kLanguagePrefix.size()));
+            return;
+        }
+    }
+}
+
 int StatusCommand::pageWidth() const {
     if (m_screen->interactive) return m_screen->columns();
     return m_context.paneWidth;
-}
-
-void StatusCommand::renderDashboardCards(double health) {
-    const Style style = m_screen->style();
-    const int width = pageWidth();
-    const int rightWidth = std::max(28, width * 2 / 5);
-    const int leftWidth = std::max(30, width - rightWidth - 1);
-
-    std::vector<std::string> commands;
-    if (m_registry) {
-        auto names = m_registry->listCommands();
-        std::sort(names.begin(), names.end());
-        for (const auto& name : names) {
-            const std::string description = m_registry->getCommand(name)->description();
-            commands.push_back(link(name, description, padText(style.paint(&Theme::success, fitText(name, 18)), 19)) +
-                               style.paint(&Theme::dim, fitText(description, std::max(0, leftWidth - 4 - 19))));
-        }
-    }
-    const std::string okDot = style.paint(&Theme::success, style.lines ? "\u25cf " : "* ");
-    const std::string warnDot = style.paint(&Theme::warning, style.lines ? "\u25cf " : "! ");
-    std::vector<std::string> system;
-    for (const auto& check : runSystemChecks()) {
-        const std::string label = padText(check.module, 15);
-        const std::string badge = style.paint(check.ok ? &Theme::success : &Theme::warning, check.status);
-        system.push_back((check.ok ? okDot : warnDot) + label + " " + badge);
-    }
-    system.push_back("");
-    if (health >= 0) {  // a gauge, with the number beside it
-        const int length = std::max(4, rightWidth - 4 - 13);
-        const int filled = static_cast<int>(health * length + 0.5);
-        std::string full, rest;
-        for (int i = 0; i < length; ++i) (i < filled ? full : rest) += style.lines ? "\u2501" : i < filled ? "#" : "-";
-        system.push_back("Health " + style.paint(health < 0.5 ? &Theme::error : health < 0.9 ? &Theme::warning : &Theme::success, full) +
-                         style.paint(&Theme::border, rest) + " " + std::to_string(static_cast<int>(health * 100 + 0.5)) + "%");
-    }
-    std::vector<std::string> recent;
-    const auto& history = m_notifications->history();
-    for (auto toast = history.rbegin(); toast != history.rend() && recent.size() < 16; ++toast) {  // newest first
-        const auto color = toast->severity == "CRITICAL" || toast->severity == "ERROR" ? &Theme::error
-                           : toast->severity == "WARNING" ? &Theme::warning : &Theme::success;
-        const std::string when = formatTimestamp(toast->created, m_context.absoluteTime, m_context.useUtc);
-        recent.push_back(style.paint(color, toast->severity) + " " + style.paint(&Theme::dim, when));
-        for (const auto& row : wrapWords(toast->message, rightWidth - 6)) recent.push_back("  " + row);
-    }
-    if (recent.empty()) recent.push_back(style.paint(&Theme::dim, "Nothing yet."));
-
-    std::vector<std::string> right = card(style, "System", system, rightWidth);
-    for (const auto& row : card(style, "Notifications", recent, rightWidth)) right.push_back(row);
-    for (const auto& row : beside(card(style, "Commands", commands, leftWidth), leftWidth, right)) std::cout << row << "\n";
 }
 
 bool StatusCommand::confirmQuit() {
@@ -335,7 +589,8 @@ bool StatusCommand::confirmQuit() {
         question += "\nThe container fields have changes that aren't saved.";
         break;
     }
-    return m_screen->confirm(question, "Quit", "Quit", "Stay");
+    if (m_menuMacro.unsaved()) question += "\nThe macro hasn't been saved.";
+    return m_screen->confirm(question, mark("Quit"), mark("Quit"), mark("Stay"));
 }
 
 void StatusCommand::pushChanges(const std::function<Frame()>& page) {
@@ -376,44 +631,45 @@ bool StatusCommand::agreeToPushPlain() {
 bool StatusCommand::agreeToPush(const std::function<Frame()>& page) {
     auto& push = m_container->push;
     const Style style = m_screen->style();
-    const std::string messageHelp = "The commit message.";
+    const std::string messageHelp = tr("The commit message.");
     // text is the message while it is being typed.
     auto dialog = [&](const std::string* text = nullptr, size_t cursor = 0) {
         const int width = m_screen->popupColumns();
         std::ostringstream body;
-        body << "Commit on " << style.bold("main") << " and push to\n";
+        for (const auto& row : wrapWords(tr("Commit on main and push to"), width)) body << style.bold(row) << "\n";
         for (const auto& row : wrapText(push.remote, width)) body << style.bold(row) << "\n";
         for (const auto& note : push.notes) {
-            for (const auto& row : wrapWords(note, width)) body << style.paint(&Theme::warning, row) << "\n";
+            for (const auto& row : wrapWords(trText(note), width)) body << style.paint(&Theme::warning, row) << "\n";
         }
         std::string message = printable(push.message);
         if (text) message = printable(text->substr(0, cursor)) + kCursorMark + printable(text->substr(cursor));
-        body << "\n" << link("m", messageHelp, style.paint(&Theme::header, "m") + " " + style.bold("Message")) << "\n";
+        body << "\n" << link("m", messageHelp, style.paint(&Theme::header, "m") + " " + style.bold(tr("Message"))) << "\n";
         const int fieldWidth = std::min(width, 64);
         for (const auto& row : wrapText(message, fieldWidth - 2)) {
             body << link("m", messageHelp, style.paint(&Theme::field, padText(" " + row, fieldWidth))) << "\n";
         }
-        body << "\n" << style.bold(std::to_string(push.selected()) + " of " + std::to_string(push.changes.size()) + " files") << "\n";
+        body << "\n" << style.bold(tr("{0} of {1} files", {std::to_string(push.selected()), std::to_string(push.changes.size())})) << "\n";
         for (size_t i = 0; i < push.changes.size(); ++i) {
             const auto& change = push.changes[i];
             const auto color = change.status == 'A' ? &Theme::success : change.status == 'D' ? &Theme::error : &Theme::warning;
-            const std::string kind = change.status == 'A' ? "added" : change.status == 'D' ? "deleted" : "changed";
             const std::string path = printable(change.path);
-            body << link(kFilePrefix + std::to_string(i + 1), path + " is " + kind + ". x, Space or Enter turns it on or off.",
+            body << link(kFilePrefix + std::to_string(i + 1), change.status == 'A' ? tr("{0} is added. x, Space or Enter turns it on or off.", {path})
+                         : change.status == 'D' ? tr("{0} is deleted. x, Space or Enter turns it on or off.", {path})
+                                                : tr("{0} is changed. x, Space or Enter turns it on or off.", {path}),
                          (change.selected ? "[x] " : "[ ] ") + style.paint(color, std::string(1, change.status)) + " " +
                              fitText(path, width - 6)) << "\n";
         }
         Popup popup;
-        popup.title = "Push Changes";
+        popup.title = tr("Push Changes");
         popup.body = body.str();
-        popup.buttons = {{"n", "Cancel", "Go back. Nothing is committed or pushed.", false},
-                         {"a", "All or none", "Turn every file on, or off if they all are on.", false},
-                         {"y", "Push", "Commit the files marked x on main and push them to origin.", true}};
+        popup.buttons = {{"n", tr("Cancel"), tr("Go back. Nothing is committed or pushed."), false},
+                         {"a", tr("All or none"), tr("Turn every file on, or off if they all are on."), false},
+                         {"y", tr("Push"), tr("Commit the files marked x on main and push them to origin."), true}};
         popup.focus = kFilePrefix + "1";
         Frame frame = page();
         frame.popup = popup;
         frame.fields = {"m"};
-        frame.help = "Up/Down picks a file and x turns it on or off. y pushes, Esc goes back.";
+        frame.help = tr("Up/Down picks a file and x turns it on or off. y pushes, Esc goes back.");
         return frame;
     };
 
@@ -435,7 +691,7 @@ bool StatusCommand::agreeToPush(const std::function<Frame()>& page) {
         } else if (key == "m") {
             const bool replace = m_screen->selection == Screen::Selection::Text;
             m_screen->focus = "m";
-            const auto edit = m_screen->edit(replace ? "" : push.message, messageHelp + " Enter accepts, Esc cancels.", dialog);
+            const auto edit = m_screen->edit(replace ? "" : push.message, messageHelp + " " + tr("Enter accepts, Esc cancels."), dialog);
             if (edit.accepted && !trim(edit.text).empty()) push.message = trim(edit.text);
             if (edit.advance) m_screen->focus = "y";
             next = edit.next;
@@ -452,6 +708,18 @@ void StatusCommand::useTheme(const std::string& name) {
     m_screen->setTheme(m_themes->current());
     State::set("tui_theme", name);
     m_notifications->add("Theme switched to " + name, "INFO");
+}
+
+void StatusCommand::setThemeQuietly(const std::string& name) {
+    if (!m_themes->setTheme(name)) return;
+    m_screen->setTheme(m_themes->current());
+    glia::core::State::set("tui_theme", name);
+}
+
+std::string StatusCommand::macroPanelKeys() {
+    std::string keys;
+    for (const auto& group : kMenuGroups) keys += group.keys;
+    return keys;
 }
 
 void StatusCommand::nextTheme() {
@@ -646,26 +914,63 @@ void StatusCommand::renderNotifications() {
 std::string StatusCommand::summary(TuiMode mode, double health) const {
     const Style style = m_screen->style();
     const std::string separator = style.lines ? "  \u00b7  " : "  |  ";
-    std::ostringstream text;
-    text << style.paint(&Theme::navActive, mode == TuiMode::Normal ? " NORMAL " : mode == TuiMode::Palette ? " PALETTE " : " VIM ")
-         << "  Health " << (health < 0 ? std::string("n/a") : std::to_string(static_cast<int>(health * 100 + 0.5)) + "%") << separator
-         << "Theme " << m_themes->currentName() << separator << m_context.auditTrail.size() << " actions" << separator
-         << m_context.bookmarks.size() << " bookmarks";
-    return text.str();
+    const std::string modeName = mode == TuiMode::Normal ? tr("NORMAL") : mode == TuiMode::Palette ? tr("PALETTE") : tr("VIM");
+    const std::string measured = health < 0 ? tr("n/a") : std::to_string(static_cast<int>(health * 100 + 0.5)) + "%";
+    // What doesn't fit is left out whole, with room kept for the position in what scrolls.
+    const int width = m_screen->terminalColumns() - 20;
+    std::vector<std::string> parts = {tr("Theme {0}", {m_themes->currentName()}), trCount("{0} action", "{0} actions", static_cast<long long>(m_context.auditTrail.size())),
+                                      trCount("{0} bookmark", "{0} bookmarks", static_cast<long long>(m_context.bookmarks.size())), glia::util::i18n::language().name};
+    std::string text = style.paint(&Theme::navActive, " " + modeName + " ") + "  " + tr("Health {0}", {measured});
+    for (const auto& part : parts) {
+        if (displayWidth(text) + displayWidth(separator) + displayWidth(part) <= width) text += separator + part;
+    }
+    // The latest notification is seen on every page, where there is room for it.
+    if (!m_notifications->history().empty()) {
+        const int room = width - displayWidth(text) - displayWidth(separator);
+        if (room >= 12) text += separator + fitText(trText(printable(m_notifications->history().back().message)), room);
+    }
+    return text;
 }
 
 // The tabs of the navigation bar, with the open one marked. Screen draws them.
 std::vector<NavItem> StatusCommand::renderTabBar(TuiView activeView) const {
     std::vector<NavItem> tabs;
     for (const auto& feature : features()) {
-        tabs.push_back({kNavPrefix + feature.key, feature.key, feature.label, feature.help, feature.view == activeView});
+        tabs.push_back({kNavPrefix + feature.key, feature.key, feature.label, feature.help, feature.view == activeView, "", "", false});
     }
     return tabs;
+}
+
+Frame StatusCommand::terminalFrame(TuiView view, TuiMode mode, double health) const {
+    Frame frame;
+    frame.id = static_cast<int>(view);
+    frame.title = glia::util::Translator::t("app_name");
+    m_screen->setDense(m_context.denseMode);
+    addFileMenu(frame);
+    for (const auto& group : kMenuGroups) {
+        for (const char* key = group.keys; *key; ++key) {
+            const Feature* feature = featureWithKey(std::string(1, *key));
+            if (!feature) continue;
+            frame.nav.push_back({kNavPrefix + feature->key, feature->key, tr(feature->label), tr(feature->help),
+                                 feature->view == view, tr(group.title), group.title, false});
+        }
+    }
+    addMacroMenu(frame);
+    frame.location = viewTitle(view);
+    if (mode == TuiMode::Palette) frame.location = tr("Palette");
+    frame.summary = summary(mode, health);
+    frame.help = tr("F10 opens the menus. Click, or pick with Tab, then Enter.");
+    return frame;
 }
 
 Frame StatusCommand::makeFrame(TuiView view, TuiMode mode, double health, long long latency_ms,
                                const std::function<void()>& renderBody) {
     using glia::util::Translator;
+    if (m_screen->interactive) {
+        Frame frame = terminalFrame(view, mode, health);
+        frame.body = capture(renderBody);
+        return frame;
+    }
     const auto start = std::chrono::steady_clock::now();
     Frame frame;
     frame.id = static_cast<int>(view);
@@ -730,19 +1035,23 @@ std::string StatusCommand::runContainerWorkspace(double health, long long latenc
         Frame page = makeFrame(TuiView::Container, TuiMode::Normal, health, latency_ms, [&] {
             Style style;
             if (glia::platform::Environment::isTerminal()) style = {&m_themes->current(), Screen::hasLines()};
-            m_container->render(std::cout, pageWidth(), m_screen->visibleRows, style, editing);
+            const int rows = m_screen->interactive ? m_screen->pageRows() : 0;
+            m_container->render(std::cout, pageWidth(), rows, style, editing);
             if (!m_screen->interactive) {
                 std::cout << " [1-4] Edit a field  [R1-R4] Revert it  [S/A/C/M/K/P/U/W] Press a button  [Q] Back\n";
             }
         });
-        page.help = "Click a field or button, or pick one with Tab. Type on a field to replace it, Enter to edit it. q goes back.";
-        for (const auto& field : ContainerWorkspace::fieldInfo()) page.fields.push_back(field.key);
+        page.help = tr("Click a field or button, or pick one with Tab. Type on a field to replace it, Enter to edit it. q goes back.");
+        for (const auto& field : ContainerWorkspace::fieldInfo()) {
+            page.fields.push_back(field.key);
+            if (field.configKey == "copy_path") page.browsable.push_back(field.key);
+        }
         return page;
     };
     m_container->onProgress([&] { m_screen->show(frame()); });
     m_container->onConfirm([&](const std::string& question) {
         m_screen->show(frame());
-        return m_screen->confirm(question);
+        return m_screen->confirm(question, mark("Are you sure?"), mark("Yes"), mark("No"));
     });
 
     auto press = [&](const std::string& button, bool succeeded) {
@@ -764,12 +1073,13 @@ std::string StatusCommand::runContainerWorkspace(double health, long long latenc
         const auto selection = m_screen->selection;
         const bool clear = selection == Screen::Selection::Text ||
                            (selection == Screen::Selection::Clicked && m_container->isSaved(field));
-        const std::string help = field.help + (clear && !value.empty() ? " Esc puts back " + value : " Enter accepts, Esc cancels.");
+        const std::string help = tr(field.help) + " " + (clear && !value.empty() ? tr("Esc puts back {0}", {printable(value)})
+                                                                               : tr("Enter accepts, Esc cancels."));
         m_screen->focus = field.key;
         const auto edit = m_screen->edit(clear ? "" : value, help, [&](const std::string* text, size_t cursor) {
             const ContainerWorkspace::Editing editing{field.key, *text, cursor};
             return frame(&editing);
-        });
+        }, field.configKey == "copy_path");
         if (edit.accepted) value = trim(edit.text);
         if (edit.advance) m_screen->focus = field.next;
         return edit.next;
@@ -784,6 +1094,13 @@ std::string StatusCommand::runContainerWorkspace(double health, long long latenc
         if (!std::cin || key == "q" || key == "Q") break;
         if (key == kNavPrefix + "T") {
             nextTheme();
+        } else if (key == kNavPrefix + "I") {
+            raw.reset();
+            chooseLanguage([&] {
+                Frame page = frame();
+                return page;
+            });
+            continue;
         } else if (key == kNavPrefix + "Q" && !confirmQuit()) {
             continue;
         } else if (startsWith(key, kNavPrefix) && key != kNavPrefix + "C") {
@@ -827,28 +1144,54 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
 
     bool editing = false;
     long long lastEditMs = 0;
+    // In a terminal the status bar has whichever is newer, the plan's status or a notification.
+    std::string planStatus;
+    auto planStatusSince = std::chrono::system_clock::now();
 
     const auto buildFrame = [&] {
-        Frame f = makeFrame(TuiView::Planning, TuiMode::Normal, health, latency_ms, [&] {
-            m_planning->render(std::cout, pageWidth(), m_screen->style(), editing,
-                               m_context.absoluteTime, m_context.useUtc);
-        });
+        Frame f;
+        if (m_screen->interactive) {
+            f = terminalFrame(TuiView::Planning, TuiMode::Normal, health);
+            const Style style = m_screen->style();
+            f.panel = m_screen->arrange(true, [&](const PanelSpace& space) {
+                Panel panel = m_planning->panel(space, style, editing, m_context.absoluteTime, m_context.useUtc);
+                return panel;
+            });
+        } else {
+            f = makeFrame(TuiView::Planning, TuiMode::Normal, health, latency_ms, [&] {
+                m_planning->render(std::cout, pageWidth(), m_screen->style(), editing,
+                                   m_context.absoluteTime, m_context.useUtc);
+            });
+        }
         const Style st = m_screen->style();
-        const std::string modeTag = editing ? st.paint(&Theme::highlight, " EDITING ")
-                                            : st.paint(&Theme::navActive, " PLAN VIEW ");
-        const std::string dirtyTag = m_planning->isDirty() ? st.paint(&Theme::warning, "MODIFIED")
-                                                           : st.paint(&Theme::success, "SYNCED");
+        const std::string modeTag = editing ? st.paint(&Theme::highlight, " " + tr("EDITING") + " ")
+                                            : st.paint(&Theme::navActive, " " + tr("PLAN VIEW") + " ");
+        const std::string dirtyTag = m_planning->isDirty() ? st.paint(&Theme::warning, tr("MODIFIED"))
+                                                           : st.paint(&Theme::success, tr("SYNCED"));
         std::ostringstream sb;
-        sb << modeTag << "  L" << (m_planning->cursorRow() + 1) << ":" << (m_planning->cursorCol() + 1)
-           << "  |  Rev " << m_planning->revision() << "  |  " << dirtyTag;
-        if (!m_planning->statusMessage().empty()) {
-            sb << "  |  " << m_planning->statusMessage();
+        const int column = m_screen->interactive ? m_planning->cursorColumn() : m_planning->cursorCol();
+        sb << modeTag << "  L" << (m_planning->cursorRow() + 1) << ":" << (column + 1)
+           << "  |  " << tr("Rev {0}", {std::to_string(m_planning->revision())}) << "  |  " << dirtyTag;
+        std::string message = m_planning->statusMessage();
+        if (m_screen->interactive) {
+            if (message != planStatus) {
+                planStatus = message;
+                planStatusSince = std::chrono::system_clock::now();
+            }
+            const auto& toasts = m_notifications->history();
+            if (!toasts.empty() && toasts.back().created >= planStatusSince) message = toasts.back().message;
+        }
+        if (!message.empty()) {
+            const std::string status = trText(message);
+            const int room = m_screen->interactive ? m_screen->terminalColumns() - displayWidth(sb.str()) - 5 : -1;
+            if (!m_screen->interactive) sb << "  |  " << status;
+            else if (room >= 12) sb << "  |  " << fitText(printable(status), room);
         }
         f.summary = sb.str();
         f.status = "\n" + f.summary + "\n";
         f.help = editing
-                     ? "Editing live: type text, Enter splits, arrows move, Ctrl+S saves, Ctrl+Z/Y undo/redo, Esc stops editing."
-                     : "Planning: i edits live, Ctrl+S/w saves, r syncs agent edits, a toggles live sync, f opens file, q returns.";
+                     ? tr("Editing live: type text, Enter splits, arrows move, Ctrl+S saves, Ctrl+Z/Y undo/redo, Esc stops editing.")
+                     : tr("Planning: i edits live, Ctrl+S/w saves, r syncs agent edits, a toggles live sync, f opens file, q returns.");
         return f;
     };
 
@@ -903,6 +1246,12 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
         }
         if (clickOff >= 0) {
             outCol = segStart + clickOff;
+            const auto& lines = m_planning->lines();
+            if (outRow < static_cast<int>(lines.size()) && segStart <= static_cast<int>(lines[outRow].size())) {
+                // The click is in columns and the cursor in bytes.
+                const std::string shown = lines[outRow].substr(static_cast<size_t>(segStart));
+                outCol = segStart + static_cast<int>(glia::util::byteAtColumn(shown, clickOff));
+            }
         } else if (outRow >= 0 && outRow < static_cast<int>(m_planning->lines().size())) {
             outCol = static_cast<int>(m_planning->lines()[outRow].size());
         } else {
@@ -918,13 +1267,16 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
         editing = true;
         lastEditMs = PlanningEditor::nowEpochMs();
         m_planning->publishHumanPresence("editing");
+        // Editing starts at the cursor, so a macro has to start there too.
+        m_menuMacro.add({MacroStep::Kind::Click, Macro::kDocument,
+                         "line:" + std::to_string(m_planning->cursorRow() + 1) + ":" + std::to_string(m_planning->cursorCol()), 0});
         const std::string navClick = m_screen->editDocument(
-            "Editing live: type text, Enter splits, arrows move, Ctrl+S saves, Ctrl+Z/Y undo/redo, Esc leaves edit mode.",
+            tr("Editing live: type text, Enter splits, arrows move, Ctrl+S saves, Ctrl+Z/Y undo/redo, Esc leaves edit mode."),
             buildFrame,
             [&](const Screen::DocKey& dk) {
                 switch (dk.kind) {
                     case Screen::DocKeyKind::Text:
-                        m_planning->insertChar(dk.text);
+                        m_planning->insertText(dk.text);
                         lastEditMs = PlanningEditor::nowEpochMs();
                         break;
                     case Screen::DocKeyKind::Enter:
@@ -1010,12 +1362,24 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
         m_planning->syncFromDisk();
         const std::string key = next.empty() ? m_screen->ask(buildFrame(), "Plan", buildFrame, onIdle, 80) : next;
         next.clear();
+        {
+            std::string input = key;
+            if (std::cin && menuAction(input, "Plan", "0")) continue;
+            if (input != key) {  // such as Browse, which shows a file in Diff
+                next = input;
+                continue;
+            }
+        }
         if (!std::cin || key == "q" || key == "Q") {
             if (m_planning->liveSync() && m_planning->isDirty()) m_planning->flushToDisk("human", "exit save");
             break;
         }
         if (key == kNavPrefix + "T") {
             nextTheme();
+            continue;
+        }
+        if (key == kNavPrefix + "I") {
+            chooseLanguage(buildFrame);
             continue;
         }
         if (key == kNavPrefix + "Q" && !confirmQuit()) continue;
@@ -1081,7 +1445,7 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
             m_notifications->add(m_planning->statusMessage(), "INFO");
         } else if (key == "f" || key == "F") {
             const auto chosen = m_screen->askField(
-                "Plan file path", "Path to shared plan file (blank uses ~/.glia/workflow/workflow.md).", next);
+                "Plan file path", "Path to shared plan file (blank uses ~/.glia/workflow/workflow.md).", next, false, true);
             if (chosen) {
                 const std::string target = trim(*chosen).empty() ? PlanningEditor::defaultFilePath() : trim(*chosen);
                 if (m_planning->open(target)) {
@@ -1141,6 +1505,15 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
         m_themes->setTheme(State::get("tui_theme", "default"));
     }
     if (!m_screen) m_screen = std::make_unique<Screen>();
+    // Piped pages are always in English, so that scripts can read them.
+    if (m_screen->interactive) {
+        glia::util::i18n::usePreferredLanguage();
+        connectMenus();
+        m_plugins = plugins::installed();
+        m_pluginsOff = plugins::turnedOff();
+        std::error_code gone;
+        m_startDirectory = std::filesystem::current_path(gone).string();
+    }
     if (!m_container) {
         m_container = std::make_unique<ContainerWorkspace>(std::filesystem::current_path());
         const auto config = m_container->loadConfig();
@@ -1262,10 +1635,16 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
         const long long usualMs = glia::trigger::TriggerEngine::averageDurationMs(name);
         const std::string timingNote = usualMs >= 0 ? ("\nUsual duration: " + std::to_string(usualMs) + "ms") : "";
         if (m_screen->interactive) {
+            std::string about;
+            for (const auto& row : wrapWords(tr(m_registry->getCommand(name)->description()), m_screen->popupColumns())) {
+                about += (about.empty() ? "" : "\n") + row;
+            }
+            if (usualMs >= 0) about += "\n" + tr("Usual duration: {0}ms", {std::to_string(usualMs)});
             const std::string answer = m_screen->choose(
-                "Run " + name, m_registry->getCommand(name)->description() + timingNote,
-                {{"n", "Cancel", "Go back. Nothing is run.", false}, {"d", "Dry run", "Only say what would be run.", false},
-                 {"y", "Run", "Run the command.", true}});
+                tr("Run {0}", {name}), about,
+                {{"n", tr("Cancel"), tr("Go back. Nothing is run."), false},
+                 {"d", tr("Dry run"), tr("Only say what would be run."), false},
+                 {"y", tr("Run"), tr("Run the command."), true}});
             if (answer == "n") return;
             dryRun = answer == "d";
             run = answer == "y";
@@ -1276,7 +1655,7 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
         if (dryRun || run) m_screen->leave();
         if (dryRun) {
             m_notifications->add("Dry-run: " + name, "INFO");
-            std::cout << " [DRY-RUN] Command " << name << " would be executed.\n";
+            std::cout << " " << tr("[DRY-RUN] Command {0} would be executed.", {name}) << "\n";
         } else if (run) {
             const auto cmdStart = std::chrono::steady_clock::now();
             auto res = m_registry->getCommand(name)->execute({name});
@@ -1294,22 +1673,34 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
         mode = TuiMode::Palette;
         if (m_context.tutorialStep == 1) m_context.tutorialStep = 2;
         auto paletteFrame = [&](const std::string& query) {
-            Frame frame = makeFrame(view, mode, health, lastLatency, [&] { renderPalette(query); });
+            Frame frame;
+            if (m_screen->interactive) {
+                frame = terminalFrame(view, mode, health);
+                frame.panel = palettePanel(query);
+            } else {
+                frame = makeFrame(view, mode, health, lastLatency, [&] { renderPalette(query); });
+            }
             frame.id = -1;
             return frame;
         };
-        Frame search = paletteFrame("");
-        search.help = "Letters of a command's name in order, or /pattern/ for a regular expression.";
-        search.status += " Help: " + search.help + "\n";  // for plain output
-        const std::string query = m_screen->ask(search, "Palette Search (Regex with /pattern/)");
+        const auto searchFrame = [&] {
+            Frame search = paletteFrame("");
+            search.help = tr("Letters of a command's name in order, or /pattern/ for a regular expression.");
+            search.status += " Help: " + search.help + "\n";  // for plain output
+            return search;
+        };
+        const std::string query = m_screen->ask(searchFrame(), mark("Palette Search (Regex with /pattern/)"), searchFrame);
         std::string selection = query;
         if (!startsWith(query, kNavPrefix) && !startsWith(query, kRunPrefix) &&
             !startsWith(query, kBmkPrefix) && !startsWith(query, kUnbmkPrefix)) {
             if (!glia::util::isValidPattern(query)) m_notifications->add("Invalid search pattern: " + query, "WARNING");
-            Frame results = paletteFrame(query);
-            results.help = "The number of a command in the list. Enter alone goes back.";
-            results.status += " Help: " + results.help + "\n";  // for plain output
-            selection = m_screen->ask(results, "Select number to run or [Enter] to cancel");
+            const auto resultFrame = [&] {
+                Frame results = paletteFrame(query);
+                results.help = tr("The number of a command in the list. Enter alone goes back.");
+                results.status += " Help: " + results.help + "\n";  // for plain output
+                return results;
+            };
+            selection = m_screen->ask(resultFrame(), mark("Select number to run or [Enter] to cancel"), resultFrame);
         }
 
         if (startsWith(selection, kNavPrefix) || startsWith(selection, kBmkPrefix) || startsWith(selection, kUnbmkPrefix)) {
@@ -1338,8 +1729,7 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
     };
 
     auto renderView = [&]() {
-    if (view == TuiView::Dashboard && m_screen->interactive) renderDashboardCards(health);
-    else if (view == TuiView::Dashboard) {
+    if (view == TuiView::Dashboard) {
         std::cout << "--- Split-Pane Dashboard ---\n";
         renderDashboard();
         std::cout << "\n";
@@ -1372,29 +1762,13 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
     else if (view == TuiView::Benchmarks) renderBenchmarks();
     else if (view == TuiView::Alerts) {
         std::cout << "--- Threshold Alerts & Monitoring ---\n";
-        glia::config::Config alertCfg;
-        alertCfg.load("config.yaml");
         const std::string opened = formatTimestamp(std::chrono::system_clock::now(), m_context.absoluteTime, m_context.useUtc);
         std::vector<std::string> headers = {"ID", "Source", "Level", "Opened", "Status"};
         std::vector<std::vector<std::string>> rows;
         std::vector<std::string> openIds;
-        auto pushAlert = [&](const std::string& id, const std::string& src, const std::string& lvl) {
-            const bool acked = m_context.acknowledgedAlerts.count(id) > 0;
-            if (!acked) openIds.push_back(id);
-            rows.push_back({id, src, lvl, opened, acked ? "ACK" : "OPEN"});
-        };
-        for (const auto& check : runSystemChecks()) {
-            if (!check.ok) pushAlert("CHK:" + check.module, check.module, "WARNING");
-        }
-        if (health >= 0 && health < alertCfg.alertHealthMin) {
-            pushAlert("HEALTH", "SystemHealth", "CRITICAL");
-        }
-        int failedCmds = 0;
-        for (const auto& h : glia::trigger::TriggerEngine::load()) {
-            if (h.exitCode != 0) ++failedCmds;
-        }
-        if (failedCmds >= alertCfg.alertFailureLimit) {
-            pushAlert("FAILURES", "CommandHistory", "WARNING");
+        for (const auto& alert : collectAlerts(health)) {
+            if (!alert.acknowledged) openIds.push_back(alert.id);
+            rows.push_back({alert.id, alert.source, alert.level, opened, alert.acknowledged ? "ACK" : "OPEN"});
         }
         if (rows.empty()) {
             std::cout << " No open alerts.\n";
@@ -1470,7 +1844,14 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
         if (input.empty()) {
             static int tipIdx = 0;
             const int tip = tipIdx++;
+            if (m_screen->interactive && view == TuiView::Workspace) inspectWorkspace();
             auto mainFrame = [&] {
+                if (m_screen->interactive) {
+                    Frame frame = terminalFrame(view, mode, health);
+                    frame.panel = viewPanel(view, health);
+                    if (view == TuiView::Diff) frame.fields = frame.browsable = {m_diff.original.key, m_diff.modified.key};
+                    return frame;
+                }
                 Frame frame = makeFrame(view, mode, health, lastLatency, [&] {
                     renderView();
                     static const std::vector<std::string> tasks = {
@@ -1478,13 +1859,6 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
                         "Press [T] to switch themes.", "Press [u] to undo navigation.", "Press [V] to enter Vim mode.",
                         "Press [H] to see the cheat sheet."};
                     const size_t step = static_cast<size_t>(m_context.tutorialStep);
-                    if (m_screen->interactive) {  // the bottom of the screen has the rest of the help
-                        if (step < tasks.size()) {
-                            std::cout << "\n" << m_screen->style().paint(&Theme::dim, "Getting started " + std::to_string(step + 1) +
-                                                                          "/6: " + tasks[step]) << "\n";
-                        }
-                        return;
-                    }
                     renderHelpPane(view);
                     static const std::vector<std::string> tips = {
                         "Power Tip: Use /regex/ in the palette search for complex filtering.",
@@ -1508,12 +1882,20 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
                 return frame;
             };
             const Frame frame = mainFrame();
-            // The workspace takes too long to look at again for each step of a resize.
-            input = m_screen->ask(frame, "Glia", view == TuiView::Workspace ? std::function<Frame()>() : mainFrame,
-                                  pollPendingHealth, pendingHealth.valid() ? 150 : 250);
+            input = m_screen->ask(frame, "Glia", mainFrame, pollPendingHealth, pendingHealth.valid() ? 150 : 250);
         }
+        // What a prompt was left for comes here without being asked for.
+        if (m_screen->interactive && std::cin && menuAction(input, "Glia", keyOf(view))) continue;
         const bool fromBar = startsWith(input, kNavPrefix);
         if (fromBar) input = input.substr(kNavPrefix.size());
+        if (!m_fileToShow.empty()) {
+            if (fromBar && input == "9") {
+                input = kOpenPrefix + m_fileToShow;
+                // Recorded here, as a macro can't play the browsing that it was picked by.
+                if (m_menuMacro.recording()) m_menuMacro.add({MacroStep::Kind::Input, "Glia", input, -1});
+            }
+            m_fileToShow.clear();
+        }
         if (!std::cin) {  // end of input: nothing can ever arrive, so don't redraw forever
             State::set("tui_pane_width", std::to_string(m_context.paneWidth));
             break;
@@ -1563,7 +1945,7 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
         } else if (input == "L" || input == "l") {
             if (m_context.pin.empty()) {
                 const auto chosenPin = m_screen->askField(
-                    "Set session PIN", "Hides the screen only; kept in memory and not saved. Blank cancels.", pending);
+                    "Set session PIN", "Hides the screen only; kept in memory and not saved. Blank cancels.", pending, true);
                 if (!chosenPin || trim(*chosenPin).empty()) {
                     m_notifications->add("Lock cancelled: no PIN set", "INFO");
                     continue;
@@ -1573,16 +1955,16 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
             m_notifications->add("Session locked", "WARNING");
             Frame lock;  // without a navigation bar, so nothing else can be reached
             lock.id = -2;
-            lock.title = " GLIA SESSION LOCKED";
+            lock.title = " " + tr("GLIA SESSION LOCKED");
             lock.banner = "\033[2J\033[H==========================================================\n"
                           "  GLIA SESSION LOCKED\n"
                           "==========================================================\n";
             bool unlocked = false;
             while (!unlocked) {
                 m_screen->show(lock);
-                unlocked = m_screen->askField("Enter PIN to unlock", "The session PIN.", pending) == m_context.pin;
+                unlocked = m_screen->askField("Enter PIN to unlock", "The session PIN.", pending, true) == m_context.pin;
                 if (!std::cin) break;  // ends the session without unlocking it
-                lock.body = "Invalid PIN. Access Denied.\n";
+                lock.body = tr("Invalid PIN. Access Denied.") + "\n";
             }
             if (!unlocked) break;
             m_notifications->add("Session unlocked", "SUCCESS");
@@ -1612,6 +1994,12 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
             goTo(TuiView::History);
         } else if (input == "9") {
             goTo(TuiView::Diff);
+        } else if (m_screen->interactive && startsWith(input, kOpenPrefix) && input.size() > kOpenPrefix.size()) {
+            goTo(TuiView::Diff);
+            if (m_diff.original.source != DiffViewer::Source::Host) m_diff.toggleSource(m_diff.original);
+            m_diff.original.path = input.substr(kOpenPrefix.size());
+            m_diff.modified.path.clear();
+            if (!m_diff.load(*m_container)) m_notifications->add("Unable to show the files: see the Diff page", "WARNING");
         } else if (input == "y") {
             m_context.clipboardRing.push_back(std::to_string(static_cast<int>(view)));
             m_notifications->add("Yanked view state to clipboard", "INFO");
@@ -1626,24 +2014,56 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
             m_notifications->add(m_context.denseMode ? "Dense Mode" : "Comfortable Mode", "INFO");
         } else if (action == "open_palette") {
             openPalette();
+        } else if (m_screen->interactive && (input == "I" || input == "i")) {
+            chooseLanguage([&] {
+                Frame page = terminalFrame(view, mode, health);
+                page.panel = viewPanel(view, health);
+                return page;
+            });
+        } else if (m_screen->interactive && startsWith(input, kLanguagePrefix)) {
+            useLanguage(input.substr(kLanguagePrefix.size()));
         } else if (input == "C" || input == "c") {
             pending = runContainerWorkspace(health, lastLatency);
         } else if (input == "0") {
             pending = runPlanningPanel(health, lastLatency);
         } else if (input == "N" || input == "n") {
-            Frame frame = makeFrame(view, mode, health, lastLatency, [&] { renderNotifications(); });
-            frame.id = -3;
-            const std::string reply = m_screen->ask(frame, "Press Enter to return");
+            const auto page = [&] {
+                Frame frame;
+                if (m_screen->interactive) {
+                    frame = terminalFrame(TuiView::Notifications, mode, health);
+                    frame.panel = viewPanel(TuiView::Notifications, health);
+                } else {
+                    frame = makeFrame(view, mode, health, lastLatency, [&] { renderNotifications(); });
+                }
+                frame.id = -3;
+                return frame;
+            };
+            const std::string reply = m_screen->ask(page(), mark("Press Enter to return"), page);
             if (startsWith(reply, kNavPrefix)) pending = reply;
         } else if (input == "H" || input == "h") {
             if (m_context.tutorialStep == 5) m_context.tutorialStep = 6;
             std::vector<std::string> helpHeaders = {"Key", "Action", "Description"};
-            Frame frame = makeFrame(view, mode, health, lastLatency, [&] {
-                std::cout << "--- Keyboard Cheat Sheet ---\n";
-                Terminal::printTable(helpHeaders, keyRows());
-            });
-            frame.id = -4;
-            const std::string reply = m_screen->ask(frame, "Press Enter to return");
+            const auto page = [&] {
+                Frame frame;
+                if (m_screen->interactive) {
+                    frame = terminalFrame(view, mode, health);
+                    for (auto& item : frame.nav) item.active = item.key == "H";
+                    frame.location = tr("Help");
+                    const Style style = m_screen->style();
+                    frame.panel = m_screen->arrange(false, [&](const PanelSpace& space) {
+                        Panel panel = panels::keys(space, style, terminalKeyRows());
+                        return panel;
+                    });
+                } else {
+                    frame = makeFrame(view, mode, health, lastLatency, [&] {
+                        std::cout << "--- Keyboard Cheat Sheet ---\n";
+                        Terminal::printTable(helpHeaders, keyRows());
+                    });
+                }
+                frame.id = -4;
+                return frame;
+            };
+            const std::string reply = m_screen->ask(page(), mark("Press Enter to return"), page);
             if (startsWith(reply, kNavPrefix)) pending = reply;
         } else if (input == "S" || input == "s") {
             goTo(TuiView::Settings);
@@ -1680,9 +2100,11 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
                 m_screen->focus = side.key;
                 const auto typing = [&](const std::string* text, size_t cursor) {
                     const DiffViewer::Editing editing{side.key, printable(text->substr(0, cursor)) + kCursorMark + printable(text->substr(cursor))};
-                    return makeFrame(view, mode, health, lastLatency, [&] { renderDiff(&editing); });
+                    Frame frame = terminalFrame(view, mode, health);
+                    frame.panel = viewPanel(view, health, &editing);
+                    return frame;
                 };
-                const auto edit = m_screen->edit(replace ? "" : side.path, side.help + " Enter shows it, Esc cancels.", typing);
+                const auto edit = m_screen->edit(replace ? "" : side.path, trText(side.help) + " " + tr("Enter shows it, Esc cancels."), typing, true);
                 if (edit.accepted) entered = edit.text;
                 if (edit.advance) m_screen->focus = &side == &m_diff.original ? m_diff.modified.key : "";
                 pending = edit.next;
@@ -1720,13 +2142,15 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
                 m_context.denseMode = !m_context.denseMode;
                 State::set("tui_dense_mode", m_context.denseMode ? "1" : "0");
                 m_notifications->add(m_context.denseMode ? "Dense Mode" : "Comfortable Mode", "INFO");
+            } else if (setting == "plugins" && m_screen->interactive) {
+                selectPlugins();
             } else if (setting == "pin") {
                 if (!m_context.pin.empty()) {
                     m_context.pin.clear();
                     m_notifications->add("Session PIN cleared", "INFO");
                 } else {
                     const auto chosenPin = m_screen->askField(
-                        "Set session PIN", "Hides the screen only; kept in memory and not saved. Blank cancels.", pending);
+                        "Set session PIN", "Hides the screen only; kept in memory and not saved. Blank cancels.", pending, true);
                     if (chosenPin && !trim(*chosenPin).empty()) {
                         m_context.pin = trim(*chosenPin);
                         m_notifications->add("Session PIN set in memory", "SUCCESS");
@@ -1784,7 +2208,7 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
                 m_notifications->add("Invalid format", "ERROR");
                 continue;
             }
-            const auto chosenName = m_screen->askField("Enter filename (or leave blank for default)", "Where to save. Blank makes glia_export_DATE_TIME here.", pending);
+            const auto chosenName = m_screen->askField("Enter filename (or leave blank for default)", "Where to save. Blank makes glia_export_DATE_TIME here.", pending, false, true);
             if (!chosenName) continue;
             std::string filename = *chosenName;
             if (filename.empty()) {
@@ -1825,13 +2249,19 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
              if (m_context.tutorialStep == 4) m_context.tutorialStep = 5;
              m_notifications->add("Vim mode activated", "INFO");
              while (mode == TuiMode::Vim) {
+                 if (m_screen->interactive && view == TuiView::Workspace) inspectWorkspace();
                  const auto vimFrame = [&] {
-                     Frame frame = makeFrame(view, mode, health, lastLatency, renderView);
-                     frame.help = "Vim mode: 1-5 open a view, : opens the palette, i or q leaves.";
+                     Frame frame;
+                     if (m_screen->interactive) {
+                         frame = terminalFrame(view, mode, health);
+                         frame.panel = viewPanel(view, health);
+                     } else {
+                         frame = makeFrame(view, mode, health, lastLatency, renderView);
+                     }
+                     frame.help = tr("Vim mode: 1-5 open a view, : opens the palette, i or q leaves.");
                      return frame;
                  };
-                 const std::string vcmd = m_screen->ask(vimFrame(), "(Vim)",
-                                                        view == TuiView::Workspace ? std::function<Frame()>() : vimFrame);
+                 const std::string vcmd = m_screen->ask(vimFrame(), "(Vim)", vimFrame);
                  if (!std::cin) { mode = TuiMode::Normal; break; }
                  if (vcmd == "j") m_screen->scrollBy(1);
                  else if (vcmd == "k") m_screen->scrollBy(-1);

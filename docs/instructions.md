@@ -276,17 +276,18 @@ Locations come from `config.yaml`.
 
 `glia` or `glia status` opens the dashboard. It exits on `Q`, after asking in a terminal, or at the end of input.
 
-In a terminal, the navigation bar stays at the top and help for the highlighted item or the field being edited stays at the bottom. The page between them scrolls.
+In a terminal, the top row has a drop-down menu for each group (File, Work, Monitor, Reference, Session, Macro) and help for the highlighted item or the field being edited stays at the bottom. The panel between them fills the terminal. Its main part scrolls, and the summary beside it stays in place. In a narrow or short terminal the summary follows the main part.
 
 | Input | What it does |
 |-------|--------------|
-| Click | Open a feature in the top bar, edit a field, press a button, or run a command in a list |
-| `Left` `Right` | Highlight a feature in the top bar. `Enter` opens it |
+| Click | Open a menu or an item in it, edit a field, press a button, or run a command in a list |
+| `F10` `F9`, or `Left` `Right` | Open the menus at the group of the open panel. `Left` and `Right` move between them and `Up` and `Down` within one. `Enter` opens the item, and so does its key from any menu. `Esc` closes |
 | `Tab` `Shift-Tab` | Highlight a field, button or command on the page. `Enter` uses it |
 | Wheel, `Up` `Down`, `PgUp` `PgDn` | Scroll the page |
-| `Esc` | Cancel a prompt or an edit, or clear what is typed. The top bar also works during a prompt, and cancels it |
+| `Ctrl+O` | Open the [file browser](#file-browser) for the field or prompt, or File > Browse from a page |
+| `Esc` | Cancel a prompt or an edit, or clear what is typed. The menus also work during a prompt, and cancel it. During an edit they keep the edit |
 
-The keys below also work: type one and press `Enter`. To select text with the mouse, most terminals need `Shift` held down. On Windows, or when input or output isn't a terminal, glia prints each page whole and reads typed lines, without the mouse or the highlight.
+The keys below also work: type one and press `Enter`. To select text with the mouse, most terminals need `Shift` held down. When input or output isn't a terminal, glia prints each page whole and reads typed lines, without the mouse or the highlight.
 
 | Key | What it does |
 |-----|--------------|
@@ -298,15 +299,92 @@ The keys below also work: type one and press `Enter`. To select text with the mo
 | `u` `r` | Undo or redo navigation |
 | `y` `p` | Remember the current view, and return to it |
 | `T` | Change to the next [theme](#themes) |
+| `I` | Choose the [language](#languages), in a terminal |
 | `<` `>` `[` `]` `R` `f` | On the Diff page: [view or compare Host and Container files](#viewing-and-comparing-files) |
 | `B` `E` | Bookmark the view (`bmk:<id>` / `unbmk:<id>` in Palette), or export the session to a file |
-| `x` `g` `G` `+` `-` `D` | Acknowledge alert on Alerts (`x`), jump to top/bottom (`g`/`G`), resize the pane (`+`/`-`), toggle dense mode (`D`) |
+| `x` `g` `G` `+` `-` `D` | Acknowledge alert on Alerts (`x`), jump to top/bottom (`g`/`G`), resize the pane (`+`/`-`), toggle dense mode (`D`), which drops the panels' shadows for a row more in each |
 | `C` | Open the [container workspace](#container-workspace) |
 | `V` | Vim mode: `j`/`k` scroll, `g`/`G` top/bottom, `1`-`5` switch views, `:` opens the palette, `i` or `q` leaves |
 | `L` | Lock the session with an in-memory PIN prompted on first lock (never saved to disk) |
-| `N` `H` `m` `M` | Notifications, cheat sheet, record macro (`m`), replay recorded macro (`M`) |
+| `N` `H` `m` `M` | Notifications, cheat sheet, record macro (`m`), replay recorded macro (`M`). In a terminal these are the [Macro menu](#macro-menu)'s Record and Play |
 
 The health figure is the real `glia score` result, measured when the dashboard opens and after a command runs from it, or `n/a` without the `score` command.
+
+#### File menu: configurations
+
+A configuration is the Container panel's four fields (container ID, repository URL, commit hash and path), four settings (color theme, time format, time zone and Dense Mode) and the selection of plugins. The language, the PIN and `config.yaml` aren't part of it.
+
+| Item | Key in the menus | What it does |
+|------|------------------|--------------|
+| Browse... | `B` | Browse any file. A Glia configuration or macro loads, and any other file opens in Diff |
+| Load... | `O` | Pick a configuration in the file browser, which starts at the saved ones and lists this directory's `glia_container.yaml` among its places. Asks before unsaved fields are replaced, and before a plugin is turned on. A file with an invalid value changes nothing |
+| Save | `W` | Write to the configuration that was last loaded or saved. The first time, ask for a name |
+| Save As... | `F` | Ask for a name. Asks before replacing another configuration |
+| Plugins... | `U` | Select which [plugins](#plugins) are on |
+| Clear... | `X` | After confirming, empty the fields, restore the default settings and turn every plugin on. The question names what that turns on. Saved files stay |
+
+A name is saved as `NAME.yaml` in the folder that the browser shows, which is `~/.glia/configurations` at first. A typed path, such as `../team.yaml`, starts at that folder too. Another kind of file is never replaced. The files are readable only by you, as a repository URL can hold a token.
+
+`glia_container.yaml` works as before: it loads the fields when glia starts in its directory, and `W` on the Container page saves them there. So after Clear, those fields come back at the next start in that directory.
+
+#### Plugins
+
+File > Plugins, or Plugins on the Settings page, lists each file in `~/.glia/plugins` with the commands it runs.
+
+- `x`, `Space`, `Enter` or a click turns the highlighted plugin on or off. `a` turns all on or off. `y` applies.
+- Turning one on always asks, and shows the commands in full. Turning one off doesn't ask.
+- The commands of a plugin that is off aren't listed and don't run, in the dashboard or on the command line.
+- The selection is kept in `~/.glia/plugins.disabled`, and in saved configurations. A repository can't change it.
+- A plugin file's root element can be `<plugin>` or `<glia_rules>`. A plugin can't replace one of glia's own commands.
+
+#### File browser
+
+The file browser opens from the File and Macro menus, from a Browse button, and with `Ctrl+O`. Fields and prompts that take a file have it: both sides of Diff, the Container page's path, the plan file and the export file. For a Container side of Diff and for the Container path it lists the files in the container, through `docker exec`.
+
+| Input | What it does |
+|-------|--------------|
+| Typing | Narrow the list when opening. Type the name when saving. A path opens that folder or file |
+| `Up` `Down`, `PgUp` `PgDn`, `Home` `End`, wheel | Move through the list |
+| `Enter`, or a click on what is highlighted | Open the folder or take the file |
+| `Right` | Open the highlighted folder |
+| `Left`, or `Backspace` with nothing typed | Go up a folder |
+| `Tab` | Move to the places, such as the start folder, Home and the roots |
+| `Ctrl+T` | Show all files, hidden ones and other types too |
+| `Esc` | Close without changing anything |
+
+A relative path starts at the folder shown. Names with control or direction-changing characters are shown safely and can't be taken. A folder lists at most 10000 entries.
+
+#### Macro menu
+
+| Item | Key in the menus | What it does |
+|------|------------------|--------------|
+| Load... | `G` | Pick a macro in the [file browser](#file-browser) |
+| Record, Stop Recording | `m` | Record from the open panel. The menu bar shows `REC` and the number of steps |
+| Play | `M` | Return to where recording started and repeat the steps. `Esc` or `F10` stops |
+| Save... | `K` | Save as `NAME.macro`, in `~/.glia/macros` or the folder picked in the browser |
+
+`m` and `M` also work when typed on the dashboard's panels, unless `config.yaml` maps them to something else. A macro holds what was chosen and entered, so it plays the same in another terminal size or language. It covers the panels, Container fields and buttons, live plan editing, the Palette, Vim mode and prompts.
+
+- A file picked in the browser is recorded as its path. The browsing isn't recorded.
+- Confirmations, dialogs and PINs are never recorded or played. Playback waits for you at each.
+- A loaded macro lists all its steps before it first plays. It asks again before a Container button, a change of plan file, an edit of a plan, an export, or a file opened in Diff.
+- Playback stops if the page isn't the one that was recorded.
+- What is typed into fields and plans is saved in the macro as plain text. Check it before sharing one.
+
+#### Languages
+
+The dashboard in a terminal is in English, Spanish (`es`), French (`fr`), German (`de`), Simplified Chinese (`zh`) or Japanese (`ja`). It uses the first of these that names one of them:
+
+1. the `GLIA_LANG` environment variable, such as `GLIA_LANG=de`;
+2. the language chosen with `I`, in Settings or with `lang:CODE`, which is saved in `~/.glia/language` for every directory;
+3. the language of the operating system;
+4. English.
+
+Piped sessions, `glia --help` and the output of commands are always in English.
+
+To add a language without compiling, copy `data/locales/en.inc` to `~/.glia/locales/CODE.inc`, replace the second text of each line, and add `{"@name", "The language's name"},` for the menu. Keep positions such as `{0}` (they can move). Entries that are left out show English. A file with the code of an existing language replaces just the entries it has. To build a language in, save it in `data/locales` and list it in `src/util/i18n.cpp`.
+
+On Windows 10 1903 and later glia takes paths and arguments as UTF-8, so file and user names in any language work.
 
 **Terminal support (Windows, Linux, macOS):** On Linux, macOS, and Windows Virtual Terminal consoles (Windows Terminal, PowerShell 5.1/7+, modern conhost), the TUI runs interactively with full-screen redraw, mouse clicks/wheel, pop-ups, and in-place editing. When stdin/stdout is piped or redirected (scripts, CI), it automatically uses plain line-based output and commands.
 

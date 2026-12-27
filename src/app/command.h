@@ -3,6 +3,7 @@
 #include "../core/result.h"
 #include "command_loader.h"
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 #include <memory>
@@ -34,8 +35,14 @@ public:
     void registerCommand(std::unique_ptr<Command> cmd);
     Command* getCommand(const std::string& name);
     std::vector<std::string> listCommands() const;
+    // The commands of these plugins are then neither listed nor found.
+    void turnOffPlugins(std::set<std::string> names);
+    // The plugin that is off and has the command, if one does.
+    std::string pluginOffWith(const std::string& name) const;
 private:
+    bool isOff(const Command& command) const;
     std::vector<std::unique_ptr<Command>> commands;
+    std::set<std::string> m_off;
 };
 
 class ExternalCommand : public Command {

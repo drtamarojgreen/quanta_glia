@@ -2,7 +2,9 @@
 #include "tui_screen.h"
 #include "../../platform/platform.h"
 #include "../../util/fs_utils.h"
+#include "../../util/i18n.h"
 #include "../../util/repo_archive.h"
+#include "../../util/user_files.h"
 #include "../../util/string_utils.h"
 #include <algorithm>
 #include <cctype>
@@ -17,10 +19,13 @@ namespace fs = std::filesystem;
 using glia::util::printable;
 using glia::util::startsWith;
 using glia::util::trim;
+using glia::util::i18n::tr;
+using glia::util::i18n::trText;
 
 namespace {
 constexpr int kMinLeftWidth = 38;
 constexpr int kMinRightWidth = 30;
+constexpr int kMinLabel = 12;  // left of a field's label beside its buttons
 constexpr size_t kFailureLines = 6;
 constexpr size_t kLargestFile = 1000000;  // bytes that can be viewed
 
@@ -69,6 +74,7 @@ std::string join(const std::string& directory, const std::string& name) {
     const std::string separator = directory == "/" ? "" : "/";
     return directory + separator + name;
 }
+}
 
 std::string yamlString(const std::string& value) {
     std::string out = "\"";
@@ -79,8 +85,8 @@ std::string yamlString(const std::string& value) {
     return out + "\"";
 }
 
-// Reads a YAML scalar, with or without quotes. Returns false if a quote isn't closed.
-bool unquote(const std::string& text, std::string& value) {
+// Reads a YAML scalar, with or without quotes.
+bool yamlUnquote(const std::string& text, std::string& value) {
     value.clear();
     if (text.empty() || (text[0] != '"' && text[0] != '\'')) {
         value = trim(text.substr(0, text[0] == '#' ? 0 : text.find(" #")));
@@ -95,8 +101,6 @@ bool unquote(const std::string& text, std::string& value) {
         value += text[i];
     }
     return false;
-}
-
 }
 
 std::string repositoryDirectory(const std::string& url) {
@@ -180,7 +184,7 @@ ContainerWorkspace::Config ContainerWorkspace::loadConfig() {
         if (line.empty() || line[0] == '#' || line == "---") continue;
         const auto colon = line.find(':');
         std::string value;
-        const bool setting = colon != std::string::npos && unquote(trim(line.substr(colon + 1)), value);
+        const bool setting = colon != std::string::npos && yamlUnquote(trim(line.substr(colon + 1)), value);
         if (!setting || printable(value) != value) return unusable("line " + std::to_string(number) + " isn't a setting");
         for (const auto& field : fieldInfo()) {
             if (trim(line.substr(0, colon)) == field.configKey) loaded.*field.value = value;
@@ -198,33 +202,36 @@ bool ContainerWorkspace::saveConfig() {
     const bool replace = m_config != Config::Unusable ||
                          (m_confirm && m_confirm("Replace " + kConfigName + ", which couldn't be loaded?"));
     if (!replace) return fail("Cancelled: nothing was saved");
-    // Written beside the file and then renamed, so a failure never leaves half a file.
     const fs::path path = m_hostDir / kConfigName;
-    const fs::path partial = m_hostDir / (kConfigName + ".tmp");
-    std::error_code error;
-    {
-        std::ofstream file(partial, std::ios::trunc);
-        // The URL can hold a password or token.
-        fs::permissions(partial, fs::perms::owner_read | fs::perms::owner_write, error);
-        file << "# Container workspace fields, loaded when glia starts in this directory.\n";
-        for (const auto& field : fieldInfo()) file << field.configKey << ": " << yamlString(fields.*field.value) << "\n";
-        file.close();
-        if (!file) {
-            fs::remove(partial, error);
-            return fail("Unable to write " + path.string());
-        }
-    }
-    fs::rename(partial, path, error);
-    if (error) {
-        const std::string reason = error.message();
-        fs::remove(partial, error);
-        return fail("Unable to write " + path.string() + ": " + reason);
-    }
+    std::string text = "# Container workspace fields, loaded when glia starts in this directory.\n";
+    for (const auto& field : fieldInfo()) text += field.configKey + ": " + yamlString(fields.*field.value) + "\n";
+    // The URL can hold a password or token, and the directory can be someone else's repository.
+    const std::string problem = glia::util::writePrivately(path, text);
+    if (!problem.empty()) return fail(problem);
     m_saved = fields;
     m_config = Config::Loaded;
     m_log.push_back({Status::Ok, "Saved " + kConfigName});
     redraw();
     return true;
+}
+
+void ContainerWorkspace::adopt(const Fields& values) {
+    fields = m_saved = values;
+    if (m_config != Config::Unusable) m_config = Config::Loaded;
+    redraw();
+}
+
+void ContainerWorkspace::forget() {
+    fields = m_saved = Fields();
+    if (m_config != Config::Unusable) m_config = Config::None;
+    redraw();
+}
+
+bool ContainerWorkspace::hasUnsavedFields() const {
+    for (const auto& field : fieldInfo()) {
+        if (!(fields.*field.value).empty() && !isSaved(field)) return true;
+    }
+    return false;
 }
 
 void ContainerWorkspace::redraw() const {
@@ -280,7 +287,7 @@ glia::util::ExecResult ContainerWorkspace::run(const std::string& label, const s
         std::replace(text.begin(), text.end(), '\r', '\n');
         const auto lines = split(text, '\n');
         for (size_t i = lines.size() > kFailureLines ? lines.size() - kFailureLines : 0; i < lines.size(); ++i) {
-            m_log.push_back({Status::Info, printable(lines[i])});
+            m_log.push_back({Status::Output, printable(lines[i])});
         }
         if (lines.empty()) m_log.push_back({Status::Info, "Exit code " + std::to_string(result.exitCode)});
     }
@@ -500,6 +507,36 @@ std::string ContainerWorkspace::readFile(const std::string& path, std::string& c
     return "";
 }
 
+std::string ContainerWorkspace::listFolder(const std::string& folder, size_t most, std::string& home, std::string& here,
+                                           std::vector<std::pair<bool, std::string>>& found) const {
+    found.clear();
+    if (!isContainerName(fields.containerId)) return "Enter a valid container ID on the Container page";
+    // Names are separated by NUL, as they can hold anything else.
+    const std::string script =
+        "cd || exit 1; h=$(pwd); "
+        "if [ -n \"$1\" ]; then cd -- \"$1\" 2>/dev/null || { echo 'No such folder'; exit 1; }; fi; "
+        "[ -r . ] || { echo 'Unable to list the folder'; exit 1; }; "
+        "printf '%s\\0%s\\0' \"$h\" \"$(pwd)\"; n=0; "
+        "for f in ./* ./.[!.]* ./..?*; do "
+        "[ -e \"$f\" ] || [ -L \"$f\" ] || continue; "
+        "if [ -d \"$f\" ]; then printf 'd%s\\0' \"${f#./}\"; else printf 'f%s\\0' \"${f#./}\"; fi; "
+        "n=$((n+1)); [ $n -lt \"$2\" ] || break; done";
+    const auto listed = glia::util::runProgram(
+        {"docker", "exec", fields.containerId, "sh", "-c", script, "sh", folder, std::to_string(most)}, false);
+    if (listed.exitCode != 0) {
+        const std::string reason = printable(trim(listed.output));
+        return reason.empty() ? "Unable to list the folder in the container" : reason;
+    }
+    const auto parts = split(listed.output, '\0');
+    if (parts.size() < 2) return "Unable to list the folder in the container";
+    home = parts[0];
+    here = parts[1];
+    for (size_t i = 2; i < parts.size(); ++i) {
+        if (parts[i].size() > 1) found.emplace_back(parts[i][0] == 'd', parts[i].substr(1));
+    }
+    return "";
+}
+
 size_t ContainerWorkspace::Push::selected() const {
     size_t count = 0;
     for (const auto& change : changes) count += change.selected ? 1 : 0;
@@ -679,22 +716,31 @@ void ContainerWorkspace::render(std::ostream& out, int width, int visibleRows, c
     const int rightWidth = std::max(kMinRightWidth, width - leftWidth - 1);
     const int leftText = leftWidth - 4;
     const int rightText = rightWidth - 4;
+    const bool compact = style.theme && width >= 80 && visibleRows > 0 && visibleRows < 28;
 
     auto field = [&](std::vector<std::string>& lines, const FieldInfo& info) {
         const bool edited = editing && editing->key == info.key;
         const std::string saved = m_saved.*info.value;
         const std::string current = edited ? editing->text : fields.*info.value;
-        const std::string revert = saved.empty() || current == saved ? "" : style.theme ? " Revert " : "[Revert]";
+        const std::string revert = saved.empty() || current == saved ? "" : style.theme ? " " + tr("Revert") + " " : "[Revert]";
+        const std::string help = tr(info.help);
         const std::string key = style.theme ? style.paint(&Theme::header, info.key) + " " : "[" + info.key + "] ";
-        lines.push_back(link(info.key, info.help, padText(key + style.bold(info.label), leftText - static_cast<int>(revert.size()))) +
-                        (revert.empty() ? "" : link("R" + info.key, "Put back " + printable(saved), style.paint(&Theme::button, revert))));
-        std::string shown = current.empty() ? "(empty)" : printable(current);
+        // Only the path takes a file, and only a terminal has the browser.
+        std::string browse;
+        if (style.theme && visibleRows > 0 && info.configKey == "copy_path") {
+            browse = browseButton(style, info.key, leftText - displayWidth(revert) - kMinLabel);
+        }
+        const int room = leftText - displayWidth(revert) - displayWidth(browse);
+        const std::string label = style.theme ? fitText(tr(info.label), room - displayWidth(key)) : info.label;
+        lines.push_back(link(info.key, help, padText(key + style.bold(label), room)) +
+                        (revert.empty() ? "" : link("R" + info.key, tr("Put back {0}", {printable(saved)}), style.paint(&Theme::button, revert))) + browse);
+        std::string shown = current.empty() ? tr("(empty)") : printable(current);
         if (edited) {
             shown = printable(current.substr(0, editing->cursor)) + kCursorMark + printable(current.substr(editing->cursor));
         }
         const std::string italic = style.theme && current.empty() ? "\033[3m" : "";
         for (const auto& row : wrapText(shown, leftText - 2)) {
-            lines.push_back(link(info.key, info.help, style.paint(&Theme::field, italic + padText(" " + row, leftText))));
+            lines.push_back(link(info.key, help, style.paint(&Theme::field, italic + padText(" " + row, leftText))));
         }
     };
     // The first button is the main one. Buttons that don't fit go on the next row.
@@ -702,13 +748,15 @@ void ContainerWorkspace::render(std::ostream& out, int width, int visibleRows, c
         std::string row;
         for (const auto& button : buttonInfo()) {
             if (keys.find(button.key) == std::string::npos) continue;
-            const std::string label = style.theme ? " " + button.key + " " + button.label + " " : "[" + button.key + "] " + button.label;
+            const std::string label = style.theme ? fitText(" " + button.key + " " + tr(button.label) + " ", leftText) : "[" + button.key + "] " + button.label;
             const bool main = button.key == "S" || button.key == "U";
             if (!row.empty() && displayWidth(row) + 1 + displayWidth(label) > leftText) {
-                lines.insert(lines.end(), {row, ""});
+                lines.push_back(row);
+                // A terminal has its rows for the fields, so it gets no gap here.
+                if (!compact) lines.emplace_back();
                 row.clear();
             }
-            row += (row.empty() ? "" : " ") + link(button.key, button.help, style.paint(main ? &Theme::navActive : &Theme::button, label));
+            row += (row.empty() ? "" : " ") + link(button.key, tr(button.help), style.paint(main ? &Theme::navActive : &Theme::button, label));
         }
         lines.push_back(row);
     };
@@ -727,12 +775,15 @@ void ContainerWorkspace::render(std::ostream& out, int width, int visibleRows, c
     bool changed = false;
     for (const auto& f : info) changed = changed || fields.*f.value != m_saved.*f.value;
     host.push_back("");
-    host.push_back(style.paint(&Theme::dim, "Config: ") + (m_config == Config::Unusable ? "can't be loaded" : changed ? "not saved" :
-                                                           m_config == Config::Loaded ? "saved" : "none"));
-    for (const auto& row : wrapText("Host: " + printable(m_hostDir.string()), leftText)) host.push_back(style.paint(&Theme::dim, row));
+    host.push_back(style.paint(&Theme::dim, tr("Config:") + " ") +
+                   (m_config == Config::Unusable ? tr("can't be loaded") : changed ? tr("not saved") :
+                    m_config == Config::Loaded ? tr("saved") : tr("none")));
+    for (const auto& row : wrapText(tr("Host:") + " " + printable(m_hostDir.string()), leftText)) host.push_back(style.paint(&Theme::dim, row));
 
-    std::vector<std::string> left = card(style, "Container Workspace", workspace, leftWidth);
-    for (const auto& row : card(style, "Host", host, leftWidth)) left.push_back(row);
+    std::vector<std::string> left = card(style, tr("Container Workspace"), workspace, leftWidth);
+    // Both sides reach the bottom of a terminal.
+    const size_t hostRows = style.theme && visibleRows > 0 ? static_cast<size_t>(std::max(0, visibleRows - static_cast<int>(left.size()) - 2)) : 0;
+    for (const auto& row : card(style, tr("Host"), host, leftWidth, hostRows)) left.push_back(row);
 
     std::vector<std::string> progress;
     const int tagWidth = style.lines ? 2 : 7;
@@ -745,21 +796,22 @@ void ContainerWorkspace::render(std::ostream& out, int width, int visibleRows, c
     };
     for (const auto& item : m_log) {
         switch (item.status) {
-            case Status::Heading: progress.push_back(style.bold(item.text)); break;
-            case Status::Info: entry(&Theme::dim, "", item.text); break;
-            case Status::Running: entry(&Theme::warning, style.lines ? "\u25cf" : "[ .. ]", item.text); break;
-            case Status::Ok: entry(&Theme::success, style.lines ? "\u2713" : "[ OK ]", item.text); break;
-            case Status::Failed: entry(&Theme::error, style.lines ? "\u2717" : "[FAIL]", item.text); break;
+            case Status::Heading: progress.push_back(style.bold(trText(item.text))); break;
+            case Status::Info: entry(&Theme::dim, "", trText(item.text)); break;
+            case Status::Output: entry(&Theme::dim, "", tr(item.text)); break;
+            case Status::Running: entry(&Theme::warning, style.lines ? "\u25cf" : "[ .. ]", trText(item.text)); break;
+            case Status::Ok: entry(&Theme::success, style.lines ? "\u2713" : "[ OK ]", trText(item.text)); break;
+            case Status::Failed: entry(&Theme::error, style.lines ? "\u2717" : "[FAIL]", trText(item.text)); break;
         }
     }
     if (!m_liveOutput.empty()) entry(&Theme::dim, "", m_liveOutput);
-    if (progress.empty()) progress.push_back(style.paint(&Theme::dim, "Nothing has run yet."));
+    if (progress.empty()) progress.push_back(style.paint(&Theme::dim, fitText(tr("Nothing has run yet."), rightText)));
 
     // The newest progress stays visible once there is more than fits beside the fields.
     size_t height = left.size() - 2;
     if (visibleRows > 0) height = std::min<size_t>(height, std::max(6, visibleRows - 2));
     if (progress.size() > height) progress.erase(progress.begin(), progress.end() - static_cast<std::ptrdiff_t>(height));
-    for (const auto& row : beside(left, leftWidth, card(style, "Progress", progress, rightWidth, height))) out << row << "\n";
+    for (const auto& row : beside(left, leftWidth, card(style, tr("Progress"), progress, rightWidth, height))) out << row << "\n";
 }
 
 }

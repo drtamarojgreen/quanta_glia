@@ -1,5 +1,6 @@
 #include "tui_widgets.h"
 #include "tui_screen.h"
+#include "../../util/unicode.h"
 #include <algorithm>
 #include <iostream>
 
@@ -28,8 +29,9 @@ std::vector<std::string> card(const Style& style, const std::string& title, cons
     std::vector<std::string> rows;
     std::vector<std::string> text = lines;
     text.resize(std::max(lines.size(), minRows));
-    const std::string heading = style.paint(&Theme::header, title);
-    const int rest = width - displayWidth(title);
+    const std::string shown = fitText(title, std::max(1, width - 5));
+    const std::string heading = style.paint(&Theme::header, shown);
+    const int rest = width - displayWidth(shown);
     if (!style.lines) {
         const std::string side = style.paint(&Theme::border, ":");
         rows.push_back(style.paint(&Theme::border, "+- ") + heading + style.paint(&Theme::border, " " + repeat("-", rest - 5) + "+"));
@@ -60,6 +62,53 @@ std::vector<std::string> beside(const std::vector<std::string>& left, int leftWi
     std::vector<std::string> rows;
     for (size_t i = 0; i < std::max(left.size(), right.size()); ++i) {
         rows.push_back(padText(i < left.size() ? left[i] : "", leftWidth) + " " + (i < right.size() ? right[i] : ""));
+    }
+    return rows;
+}
+
+std::vector<std::string> flow(const std::vector<std::string>& items, int width) {
+    std::vector<std::string> rows;
+    std::string row;
+    for (const auto& item : items) {
+        if (!row.empty() && displayWidth(row) + 1 + displayWidth(item) > width) {
+            rows.push_back(row);
+            row.clear();
+        }
+        row += (row.empty() ? "" : " ") + item;
+    }
+    if (!row.empty()) rows.push_back(row);
+    return rows;
+}
+
+std::string fitStart(const std::string& text, int width) {
+    int used = displayWidth(text);
+    if (used <= width) return text;
+    size_t start = 0;
+    while (start < text.size() && used + 2 > width) {
+        const size_t next = glia::util::nextCluster(text, start);
+        used -= glia::util::textWidth(text.substr(start, next - start));
+        start = next;
+    }
+    return fitText(".." + text.substr(start), width);
+}
+
+std::vector<std::string> factRows(const Style& style, const std::vector<std::pair<std::string, std::string>>& facts, int width) {
+    int names = 0;
+    for (const auto& fact : facts) names = std::max(names, displayWidth(fact.first));
+    names = std::min(names, width * 3 / 5);
+    std::vector<std::string> rows;
+    for (const auto& [name, value] : facts) {
+        const std::string label = style.paint(&Theme::dim, fitText(name, names));
+        if (names + 2 + displayWidth(value) <= width) {
+            rows.push_back(padText(label, names + 2) + value);
+            continue;
+        }
+        rows.push_back(style.paint(&Theme::dim, fitText(name, width)));
+        if (value.find('\033') != std::string::npos) {
+            rows.push_back(value);
+            continue;
+        }
+        for (const auto& row : wrapWords(value, width - 2)) rows.push_back("  " + row);
     }
     return rows;
 }

@@ -3,7 +3,7 @@ import itertools
 import re
 
 from bdd_support import glia, home, needs_glia
-from test_mouse_bdd import LEFT, open_terminal
+from test_mouse_bdd import DOWN, LEFT, RIGHT, open_terminal
 import pytest
 
 pytestmark = needs_glia
@@ -19,12 +19,14 @@ def test_export_prompts_can_be_left_through_the_bar(open_terminal, home, answer)
     t.wait("Format (md/csv/json):")
     t.send(answer)
     t.wait("Enter filename" if answer else "Format")
-    t.click("9 Diff")
+    t.pick("9 Diff")
     t.wait("Side-by-Side Diff Viewer")
     t.wait("Glia:")
     t.send("E\r")
     t.wait("Format (md/csv/json):")
-    t.send(LEFT)
+    t.send(LEFT)                              # opens the menu on Diff
+    t.wait("Help: View a file")
+    t.send(RIGHT + DOWN * 4)                  # History, in the next menu
     t.wait("Help: Commands entered")
     t.send("\r")
     t.wait("Command History Search")
@@ -49,26 +51,26 @@ def test_escape_cancels_an_export(open_terminal, home):
 # --------------------------------------------------------------------- themes ---
 def test_themes_are_listed_and_picked_in_the_settings(open_terminal, home):
     t = open_terminal(columns=120)
-    t.click("S Settings")
+    t.pick("S Settings")
     for name in THEMES:
         t.wait(f") {name} ")
     t.wait("(*) default")
     t.click("( ) ocean")
     t.wait("(*) ocean")
-    assert "\x1b[1;38;5;16;48;5;80m S Settings " in t.last()[0]
-    t.click("Q Quit")
+    assert "\x1b[1;38;5;16;48;5;80m Session " in t.last()[0]
+    t.pick("Q Quit")
     t.click("y Quit")
     assert t.process.wait(timeout=8) == 0
     again = open_terminal(columns=120)
-    again.click("S Settings")
+    again.pick("S Settings")
     again.wait("(*) ocean")
 
 
 def test_the_bar_changes_the_theme_without_leaving_the_page(open_terminal):
     t = open_terminal(columns=140)
-    t.click("C Container")
+    t.pick("C Container")
     t.wait("- Container Workspace -")
-    t.click("T Theme")
+    t.pick("T Theme")
     t.wait("Theme high-contrast")
     t.wait("- Container Workspace -")
 
@@ -90,8 +92,8 @@ def test_monochrome_uses_no_colors(open_terminal):
 def test_monochrome_works_in_utf8_and_persists_across_restart(open_terminal, home):
     t = open_terminal(rows=40, columns=100, LC_ALL="C.UTF-8")
     t.send("theme:monochrome\r")
-    t.wait("Theme switched to monochrome")
-    t.click("Q Quit")
+    t.wait("Theme monochrome")
+    t.pick("Q Quit")
     t.click("y Quit")
     assert t.process.wait(timeout=8) == 0
     assert '"tui_theme": "monochrome"' in (home / "state.json").read_text()

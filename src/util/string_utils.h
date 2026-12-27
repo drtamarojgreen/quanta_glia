@@ -16,10 +16,10 @@ namespace glia::util {
     inline std::string trim(const std::string& s) {
         if (s.empty()) return s;
         auto start = s.begin();
-        while (start != s.end() && std::isspace(*start)) start++;
+        while (start != s.end() && std::isspace(static_cast<unsigned char>(*start))) start++;
         if (start == s.end()) return "";
         auto end = s.end();
-        do { end--; } while (std::distance(start, end) > 0 && std::isspace(*end));
+        do { end--; } while (std::distance(start, end) > 0 && std::isspace(static_cast<unsigned char>(*end)));
         return std::string(start, end + 1);
     }
 
@@ -110,8 +110,8 @@ namespace glia::util {
         size_t queryIdx = 0;
         size_t targetIdx = 0;
         while (queryIdx < query.length() && targetIdx < target.length()) {
-            char qc = caseSensitive ? query[queryIdx] : std::tolower(query[queryIdx]);
-            char tc = caseSensitive ? target[targetIdx] : std::tolower(target[targetIdx]);
+            char qc = caseSensitive ? query[queryIdx] : std::tolower(static_cast<unsigned char>(query[queryIdx]));
+            char tc = caseSensitive ? target[targetIdx] : std::tolower(static_cast<unsigned char>(target[targetIdx]));
             if (qc == tc) {
                 queryIdx++;
             }

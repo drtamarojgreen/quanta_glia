@@ -5,6 +5,11 @@ project(glia_app VERSION 1.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# The sources and the catalogs in data/locales are UTF-8.
+if(MSVC)
+    add_compile_options(/utf-8)
+endif()
+
 set(VISION_SOURCES
     src/vision/analyze_lines.cpp
     src/vision/environment.cpp
@@ -52,6 +57,12 @@ set(SOURCES
     src/app/tui/tui_diff.cpp
     src/app/tui/tui_planning.cpp
     src/app/tui/tui_screen.cpp
+    src/app/tui/tui_menu.cpp
+    src/app/tui/tui_panels.cpp
+    src/app/tui/tui_macro.cpp
+    src/app/tui/tui_configuration.cpp
+    src/app/tui/tui_browser.cpp
+    src/app/status_actions.cpp
     src/app/annotate_cmd.cpp
     src/app/audit_cmd.cpp
     src/app/config_cmd.cpp
@@ -65,11 +76,15 @@ set(SOURCES
     src/app/glia_plan_cmd.cpp
     src/app/genome_cmd.cpp
     src/app/command_loader.cpp
+    src/app/plugins.cpp
     src/app/command_factory.cpp
     src/core/state.cpp
     src/util/repo_archive.cpp
     src/util/xml_parser.cpp
     src/util/translator.cpp
+    src/util/unicode.cpp
+    src/util/i18n.cpp
+    src/util/user_files.cpp
     src/config/config.cpp
     src/harvest/harvester.cpp
     src/prune/pruner.cpp
@@ -88,8 +103,12 @@ set(GLIA_SOURCES_NO_MAIN
     src/util/repo_archive.cpp
     src/util/xml_parser.cpp
     src/util/translator.cpp
+    src/util/unicode.cpp
+    src/util/i18n.cpp
+    src/util/user_files.cpp
     src/core/state.cpp
     src/app/command_loader.cpp
+    src/app/plugins.cpp
     src/app/command_factory.cpp
     src/app/glia_git_cmds.cpp
     src/app/glia_workspace_cmds.cpp
@@ -114,6 +133,12 @@ set(GLIA_SOURCES_NO_MAIN
     src/app/tui/tui_diff.cpp
     src/app/tui/tui_planning.cpp
     src/app/tui/tui_screen.cpp
+    src/app/tui/tui_menu.cpp
+    src/app/tui/tui_panels.cpp
+    src/app/tui/tui_macro.cpp
+    src/app/tui/tui_configuration.cpp
+    src/app/tui/tui_browser.cpp
+    src/app/status_actions.cpp
     src/app/audit_cmd.cpp
     src/app/config_cmd.cpp
     src/app/annotate_cmd.cpp
@@ -161,6 +186,13 @@ add_dependencies(glia install_rules)
 add_dependencies(test_qtl install_rules)
 add_dependencies(test_rules install_rules)
 target_include_directories(glia PRIVATE src)
+# Windows then takes paths, arguments and the environment as UTF-8.
+if(MSVC)
+    target_sources(glia PRIVATE cmake/glia.manifest)
+elseif(MINGW)
+    enable_language(RC)
+    target_sources(glia PRIVATE cmake/glia.rc)
+endif()
 if(MINGW)
     target_link_options(glia PRIVATE -static -static-libgcc -static-libstdc++ -Wl,--stack,16777216)
 endif()
@@ -189,15 +221,15 @@ add_executable(sorrel_test
     tests/sdd/cards/glia_audit.cpp
     tests/sdd/cards/qtl.cpp
     tests/sdd/cards/workflow_commands.cpp
-    tests/sdd/support/cards/EnhancementsClass.cpp
-    tests/sdd/support/cards/WorkflowClass.cpp
-    tests/sdd/support/cards/WasteClass.cpp
-    tests/sdd/support/cards/RobustnessClass.cpp
-    tests/sdd/support/cards/DynamicCommandClass.cpp
-    tests/sdd/support/cards/ScoringClass.cpp
-    tests/sdd/support/cards/QtlClass.cpp
-    tests/sdd/support/cards/TuiAdvancedClass.cpp
-    tests/sdd/support/cards/WorkflowCommandsClass.cpp
+    tests/sdd/cards/EnhancementsClass.cpp
+    tests/sdd/cards/WorkflowClass.cpp
+    tests/sdd/cards/WasteClass.cpp
+    tests/sdd/cards/RobustnessClass.cpp
+    tests/sdd/cards/DynamicCommandClass.cpp
+    tests/sdd/cards/ScoringClass.cpp
+    tests/sdd/cards/QtlClass.cpp
+    tests/sdd/cards/TuiAdvancedClass.cpp
+    tests/sdd/cards/WorkflowCommandsClass.cpp
     src/app/command.cpp
     src/app/lifecycle.cpp
     src/app/about.cpp
@@ -215,6 +247,12 @@ add_executable(sorrel_test
     src/app/tui/tui_diff.cpp
     src/app/tui/tui_planning.cpp
     src/app/tui/tui_screen.cpp
+    src/app/tui/tui_menu.cpp
+    src/app/tui/tui_panels.cpp
+    src/app/tui/tui_macro.cpp
+    src/app/tui/tui_configuration.cpp
+    src/app/tui/tui_browser.cpp
+    src/app/status_actions.cpp
     src/app/annotate_cmd.cpp
     src/app/audit_cmd.cpp
     src/app/config_cmd.cpp
@@ -228,8 +266,12 @@ add_executable(sorrel_test
     src/util/repo_archive.cpp
     src/util/xml_parser.cpp
     src/util/translator.cpp
+    src/util/unicode.cpp
+    src/util/i18n.cpp
+    src/util/user_files.cpp
     src/core/state.cpp
     src/app/command_loader.cpp
+    src/app/plugins.cpp
     src/app/command_factory.cpp
     src/app/glia_waste_cmds.cpp
     src/app/genome_cmd.cpp
@@ -247,13 +289,14 @@ add_executable(sorrel_test
     src/platform/platform.cpp
 )
 add_dependencies(sorrel_test install_rules)
-target_include_directories(sorrel_test PRIVATE src tests/sdd/cpp tests/sdd/cards tests/sdd/support/cards)
+target_include_directories(sorrel_test PRIVATE src tests/sdd/cpp tests/sdd/cards)
 
 # Standalone cards each match a same-named fact file and validate their Results.
 foreach(card agent_utils evaluators pruner quanta_glia)
     add_executable(sdd_${card} tests/sdd/cards/${card}.cpp)
     target_include_directories(sdd_${card} PRIVATE tests/sdd/cpp)
 endforeach()
+target_sources(sdd_quanta_glia PRIVATE tests/sdd/cards/QuantaGliaClass.cpp)
 
 enable_testing()
 add_test(NAME sdd_glia_cards COMMAND sorrel_test)

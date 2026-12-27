@@ -1,6 +1,7 @@
 #ifndef GLIA_APP_TUI_PLANNING_H
 #define GLIA_APP_TUI_PLANNING_H
 
+#include "tui_screen.h"
 #include "tui_widgets.h"
 #include <cstdint>
 #include <filesystem>
@@ -101,7 +102,8 @@ public:
     const std::vector<ActorPresence>& presences() const;
     const std::vector<PlanOp>& recentOps() const;
     int cursorRow() const;
-    int cursorCol() const;
+    int cursorCol() const;     // in bytes
+    int cursorColumn() const;  // on the screen
     void setCursor(int row, int col);
     void moveCursor(int dRow, int dCol);
     void moveHome();
@@ -110,6 +112,7 @@ public:
 
     // Interactive character/line editing operations (record undo snapshots).
     void insertChar(char ch);
+    void insertText(const std::string& text);
     void splitLine();
     void backspace();
     void deleteChar();
@@ -132,8 +135,17 @@ public:
     // Renders the shared planning panel body (supports both terminal links and plain text).
     void render(std::ostream& out, int width, const Style& style, bool editing,
                 bool absoluteTime, bool useUtc) const;
+    // The same for a terminal, where the details are beside the document.
+    Panel panel(const PanelSpace& space, const Style& style, bool editing, bool absoluteTime, bool useUtc) const;
 
 private:
+    struct Agent {
+        const ActorPresence* presence = nullptr;
+        bool active = false;
+        long long seconds = 0;
+    };
+    Agent agentShown() const;
+    std::vector<std::string> documentRows(int textW, const Style& style, bool editing, int agentCursorLine) const;
     struct Snapshot {
         std::vector<std::string> lines;
         int cursorRow = 0;

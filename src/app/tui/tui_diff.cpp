@@ -2,6 +2,7 @@
 #include "tui_screen.h"
 #include "../../util/fs_utils.h"
 #include "../../util/repo_archive.h"
+#include "../../util/i18n.h"
 #include "../../util/string_utils.h"
 #include <algorithm>
 #include <cstdio>
@@ -12,8 +13,13 @@
 namespace glia::app {
 
 namespace fs = std::filesystem;
+using glia::util::i18n::mark;
+using glia::util::i18n::tr;
+using glia::util::i18n::trCount;
+using glia::util::i18n::trText;
 
 namespace {
+constexpr int kMinLabel = 11;  // left of a side's label beside Browse
 constexpr size_t kContext = 3;  // lines around a change when only changes are shown
 constexpr size_t kTabWidth = 4;
 constexpr size_t kLargestHostFile = 1000000;  // matches ContainerWorkspace::readFile limit
@@ -160,14 +166,11 @@ bool DiffViewer::compare() {
 }
 
 std::string DiffViewer::summary() const {
-    if (!m_problem.empty()) return m_problem;
-    if (original.path.empty() && modified.path.empty()) return "Enter a file to view it, or two to compare them.";
+    if (!m_problem.empty()) return trText(m_problem);
+    if (original.path.empty() && modified.path.empty()) return tr("Enter a file to view it, or two to compare them.");
     if (!original.problem.empty() || !modified.problem.empty()) return "";
-    const auto lines = [](size_t count) {
-        const std::string unit = count == 1 ? " line" : " lines";
-        return std::to_string(count) + unit;
-    };
-    if (original.path.empty() || modified.path.empty()) return lines(m_rows.size());
+    const auto count = static_cast<long long>(m_rows.size());
+    if (original.path.empty() || modified.path.empty()) return trCount("{0} line", "{0} lines", count);
 
     size_t changed = 0, added = 0, removed = 0;
     for (const auto& row : m_rows) {
@@ -176,8 +179,9 @@ std::string DiffViewer::summary() const {
         else if (row.right == 0) ++removed;
         else ++changed;
     }
-    if (changed + added + removed == 0) return "The files are the same.";
-    return lines(changed) + " changed, " + std::to_string(added) + " added, " + std::to_string(removed) + " removed";
+    if (changed + added + removed == 0) return tr("The files are the same.");
+    return trCount("{0} line changed, {1} added, {2} removed", "{0} lines changed, {1} added, {2} removed",
+                   static_cast<long long>(changed), {std::to_string(added), std::to_string(removed)});
 }
 
 // Each side is a column of line numbers and the text, so nothing has to divide them.
@@ -210,20 +214,22 @@ void DiffViewer::renderRow(std::ostream& out, const Row& row, int width, const S
     }
 }
 
-void DiffViewer::render(std::ostream& out, int width, const Style& style, bool links, const std::string& containerId,
-                        const Editing* editing) const {
-    width = std::max(40, width);
+std::vector<std::string> DiffViewer::fields(int width, const Style& style, bool links, const Editing* editing) const {
     const int leftWidth = (width - 2) / 2;
     const int rightWidth = width - 2 - leftWidth;
     auto field = [&](const Side& side, int columns) {
         const bool edited = editing && editing->key == side.key;
         const std::string key = links ? style.paint(&Theme::header, side.key) + " " : "[" + side.key + "] ";
-        std::vector<std::string> rows = {link(side.key, side.help, padText(key + style.bold(side.label), columns))};
-        const std::string shown = edited ? editing->text : side.path.empty() ? "(empty)" : glia::util::printable(side.path);
+        const std::string help = trText(side.help);
+        const std::string browse = links ? browseButton(style, side.key, columns - kMinLabel) : "";
+        const int room = columns - displayWidth(browse);
+        const std::string label = links ? fitText(tr(side.label), room - displayWidth(key)) : tr(side.label);
+        std::vector<std::string> rows = {link(side.key, help, padText(key + style.bold(label), room)) + browse};
+        const std::string shown = edited ? editing->text : side.path.empty() ? tr("(empty)") : glia::util::printable(side.path);
         for (const auto& row : wrapText(shown, columns - 2)) {
-            rows.push_back(link(side.key, side.help, style.paint(&Theme::field, padText(" " + row, columns))));
+            rows.push_back(link(side.key, help, style.paint(&Theme::field, padText(" " + row, columns))));
         }
-        for (const auto& row : wrapWords(side.problem, columns)) {
+        for (const auto& row : wrapWords(trText(side.problem), columns)) {
             if (!row.empty()) rows.push_back(style.paint(&Theme::error, row));
         }
         return rows;
@@ -231,10 +237,18 @@ void DiffViewer::render(std::ostream& out, int width, const Style& style, bool l
     const auto left = field(original, leftWidth);
     const auto right = field(modified, rightWidth);
 
-    out << "--- Side-by-Side Diff Viewer ---\n\n";
+    std::vector<std::string> rows;
     for (size_t i = 0; i < std::max(left.size(), right.size()); ++i) {
-        out << padText(i < left.size() ? left[i] : "", leftWidth) << "  " << (i < right.size() ? right[i] : "") << "\n";
+        rows.push_back(padText(i < left.size() ? left[i] : "", leftWidth) + "  " + (i < right.size() ? right[i] : ""));
     }
+    return rows;
+}
+
+void DiffViewer::render(std::ostream& out, int width, const Style& style, bool links, const std::string& containerId,
+                        const Editing* editing) const {
+    width = std::max(40, width);
+    out << "--- Side-by-Side Diff Viewer ---\n\n";
+    for (const auto& row : fields(width, style, links, editing)) out << row << "\n";
     auto button = [&](const std::string& key, const std::string& label, const std::string& help) {
         const std::string text = links ? " " + key + " " + label + " " : "[" + key + "] " + label;
         return link(key, help, style.paint(&Theme::button, text));
@@ -247,7 +261,10 @@ void DiffViewer::render(std::ostream& out, int width, const Style& style, bool l
                                                                  : "Container: " + glia::util::printable(containerId)) << "\n";
     if (!summary().empty()) out << style.bold(summary()) << "\n";
     out << "\n";
+    renderRows(out, width, style);
+}
 
+void DiffViewer::renderRows(std::ostream& out, int width, const Style& style) const {
     const bool filter = onlyChanges && !original.path.empty() && !modified.path.empty();
     std::vector<bool> shown(m_rows.size(), !filter);
     for (size_t i = 0; filter && i < m_rows.size(); ++i) {
@@ -257,7 +274,7 @@ void DiffViewer::render(std::ostream& out, int width, const Style& style, bool l
     }
     size_t hidden = 0;
     auto tellHidden = [&] {
-        if (hidden > 0) out << style.paint(&Theme::dim, "  ... " + std::to_string(hidden) + " unchanged") << "\n";
+        if (hidden > 0) out << style.paint(&Theme::dim, "  ... " + tr("{0} unchanged", {std::to_string(hidden)})) << "\n";
         hidden = 0;
     };
     for (size_t i = 0; i < m_rows.size(); ++i) {
@@ -269,6 +286,63 @@ void DiffViewer::render(std::ostream& out, int width, const Style& style, bool l
         renderRow(out, m_rows[i], width, style);
     }
     tellHidden();
+}
+
+Panel DiffViewer::panel(const PanelSpace& space, const Style& style, const std::string& containerId, const Editing* editing) const {
+    Panel panel;
+    panel.title = tr("Side-by-Side Diff Viewer");
+    const int width = space.text;
+    panel.pinned = fields(width, style, true, editing);
+    panel.pinned.emplace_back();
+    const auto button = [&](const std::string& key, const std::string& label, const std::string& help) {
+        const std::string shown = fitText(" " + key + " " + label + " ", width);
+        return link(key, help, style.paint(&Theme::button, shown));
+    };
+    const auto source = [&](const Side& side) {
+        const std::string name = sourceLabel(side.source);
+        return tr(name);
+    };
+    std::vector<std::string> row = {
+        button("R", tr("Reload"), tr("Read the files again.")),
+        button("f", onlyChanges ? tr("Show whole files") : tr("Show only changes"), tr("Switch between whole files and the lines around changes.")),
+        button("[", tr("Left: {0}", {source(original)}), tr("Switch left side between Container and Host.")),
+        button("]", tr("Right: {0}", {source(modified)}), tr("Switch right side between Container and Host.")),
+    };
+    for (const auto& line : flow(row, width)) panel.pinned.push_back(line);
+
+    const bool empty = original.path.empty() && modified.path.empty();
+    const bool usesContainer = original.source == Source::Container || modified.source == Source::Container;
+    if (usesContainer) {
+        const std::string note = containerId.empty() ? tr("No container: enter its ID on the Container page (C), or switch to Host.")
+                                                     : tr("Container: {0}", {glia::util::printable(containerId)});
+        for (const auto& line : wrapWords(note, width)) panel.pinned.push_back(style.paint(&Theme::dim, line));
+    }
+    const std::string total = summary();
+    if (!empty && !total.empty()) {
+        for (const auto& line : wrapWords(total, width)) panel.pinned.push_back(style.bold(line));
+    }
+    panel.pinned.emplace_back();
+
+    if (empty) {
+        const std::vector<std::string> steps = {
+            tr("Enter a file to view it, or two to compare them."),
+            "",
+            tr("1. Use [ and ] to choose Host or Container for each side."),
+            tr("2. Select Original or Modified, type a path and press Enter."),
+            tr("3. f hides what is unchanged, and R reads the files again."),
+            "",
+            tr("A path can start with host: or container: to override its side."),
+        };
+        for (const auto& step : steps) {
+            for (const auto& line : wrapWords(step, width)) panel.lines.push_back(line);
+        }
+        return panel;
+    }
+    std::ostringstream out;
+    renderRows(out, width, style);
+    std::istringstream in(out.str());
+    for (std::string line; std::getline(in, line);) panel.lines.push_back(line);
+    return panel;
 }
 
 }

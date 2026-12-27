@@ -2,7 +2,9 @@
 #include "tui_core.h"
 #include "tui_screen.h"
 #include "../glia_workflow_cmds.h"
+#include "../../util/i18n.h"
 #include "../../util/string_utils.h"
+#include "../../util/unicode.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -25,6 +27,10 @@
 #endif
 
 namespace glia::app {
+
+using glia::util::i18n::tr;
+using glia::util::i18n::trCount;
+using glia::util::i18n::trText;
 
 namespace {
 
@@ -728,7 +734,9 @@ void PlanningEditor::ensureNonEmpty() {
 void PlanningEditor::clampCursor() {
     ensureNonEmpty();
     m_cursorRow = std::max(0, std::min(m_cursorRow, static_cast<int>(m_lines.size()) - 1));
-    m_cursorCol = std::max(0, std::min(m_cursorCol, static_cast<int>(m_lines[m_cursorRow].size())));
+    const std::string& line = m_lines[m_cursorRow];
+    const size_t column = static_cast<size_t>(std::max(0, std::min(m_cursorCol, static_cast<int>(line.size()))));
+    m_cursorCol = static_cast<int>(glia::util::clusterStart(line, column));
 }
 
 void PlanningEditor::setCursor(int row, int col) {
@@ -750,8 +758,16 @@ void PlanningEditor::moveCursor(int dRow, int dCol) {
         m_cursorCol = 0;
         return;
     }
-    m_cursorRow += dRow;
-    m_cursorCol += dCol;
+    const std::string& from = m_lines[m_cursorRow];
+    size_t col = static_cast<size_t>(m_cursorCol);
+    for (int i = 0; i < dCol && col < from.size(); ++i) col = glia::util::nextCluster(from, col);
+    for (int i = 0; i > dCol && col > 0; --i) col = glia::util::previousCluster(from, col);
+    if (dRow != 0) {  // up and down keep to the column on the screen
+        const int shown = glia::util::textWidth(from.substr(0, col));
+        m_cursorRow = std::max(0, std::min(m_cursorRow + dRow, static_cast<int>(m_lines.size()) - 1));
+        col = glia::util::byteAtColumn(m_lines[m_cursorRow], shown);
+    }
+    m_cursorCol = static_cast<int>(col);
     clampCursor();
 }
 
@@ -771,12 +787,25 @@ void PlanningEditor::pushUndo() {
 }
 
 void PlanningEditor::insertChar(char ch) {
+    const std::string text(1, ch);
+    insertText(text);
+}
+
+void PlanningEditor::insertText(const std::string& text) {
+    if (text.empty()) return;
     clampCursor();
     pushUndo();
-    m_lines[m_cursorRow].insert(static_cast<size_t>(m_cursorCol), 1, ch);
+    m_lines[m_cursorRow].insert(static_cast<size_t>(m_cursorCol), text);
     m_origins[m_cursorRow] = LineOrigin::Human;
-    ++m_cursorCol;
+    // A combining mark is part of the character before it, so the cursor isn't clamped here.
+    m_cursorCol += static_cast<int>(text.size());
     m_dirty = true;
+}
+
+int PlanningEditor::cursorColumn() const {
+    if (m_cursorRow >= static_cast<int>(m_lines.size())) return 0;
+    const std::string& line = m_lines[m_cursorRow];
+    return glia::util::textWidth(line.substr(0, static_cast<size_t>(m_cursorCol)));
 }
 
 void PlanningEditor::splitLine() {
@@ -796,9 +825,12 @@ void PlanningEditor::backspace() {
     clampCursor();
     if (m_cursorCol > 0) {
         pushUndo();
-        m_lines[m_cursorRow].erase(static_cast<size_t>(m_cursorCol - 1), 1);
+        std::string& line = m_lines[m_cursorRow];
+        const size_t end = static_cast<size_t>(m_cursorCol);
+        const size_t start = glia::util::previousCluster(line, end);
+        line.erase(start, end - start);
         m_origins[m_cursorRow] = LineOrigin::Human;
-        --m_cursorCol;
+        m_cursorCol = static_cast<int>(start);
         m_dirty = true;
     } else if (m_cursorRow > 0) {
         pushUndo();
@@ -817,7 +849,9 @@ void PlanningEditor::deleteChar() {
     clampCursor();
     if (m_cursorCol < static_cast<int>(m_lines[m_cursorRow].size())) {
         pushUndo();
-        m_lines[m_cursorRow].erase(static_cast<size_t>(m_cursorCol), 1);
+        std::string& line = m_lines[m_cursorRow];
+        const size_t start = static_cast<size_t>(m_cursorCol);
+        line.erase(start, glia::util::nextCluster(line, start) - start);
         m_origins[m_cursorRow] = LineOrigin::Human;
         m_dirty = true;
     } else if (m_cursorRow + 1 < static_cast<int>(m_lines.size())) {
@@ -1129,22 +1163,28 @@ void PlanningEditor::publishHumanPresence(const std::string& mode, const std::st
     writePresence(m_path, p);
 }
 
-void PlanningEditor::render(std::ostream& out, int width, const Style& style, bool editing,
-                            bool absoluteTime, bool useUtc) const {
+PlanningEditor::Agent PlanningEditor::agentShown() const {
+    Agent shown;
     const long long nowMs = nowEpochMs();
-    int agentCursorLine = -1;
-    std::string agentSummary = "none active";
     for (const auto& p : m_presences) {
         if (p.actor == "human") continue;
         const long long ageMs = std::max(0LL, nowMs - p.updatedEpochMs);
         const bool active = ageMs <= kPresenceActiveMs;
-        if (agentCursorLine < 0 || active) {
-            agentCursorLine = p.line;
-            const std::string ageStr = std::to_string(ageMs / 1000) + "s ago";
-            agentSummary = p.actor + " L" + std::to_string(p.line) + " (" +
-                           (active ? p.mode : "idle") +
-                           (p.note.empty() ? "" : ": " + p.note) + ", " + ageStr + ")";
-        }
+        if (!shown.presence || shown.presence->line < 0 || active) shown = {&p, active, ageMs / 1000};
+    }
+    return shown;
+}
+
+void PlanningEditor::render(std::ostream& out, int width, const Style& style, bool editing,
+                            bool absoluteTime, bool useUtc) const {
+    int agentCursorLine = -1;
+    std::string agentSummary = "none active";
+    if (const Agent agent = agentShown(); agent.presence) {
+        const ActorPresence& p = *agent.presence;
+        agentCursorLine = p.line;
+        agentSummary = p.actor + " L" + std::to_string(p.line) + " (" +
+                       (agent.active ? p.mode : "idle") +
+                       (p.note.empty() ? "" : ": " + p.note) + ", " + std::to_string(agent.seconds) + "s ago)";
     }
 
     const std::string syncBadge = !m_conflicts.empty()
@@ -1199,7 +1239,25 @@ void PlanningEditor::render(std::ostream& out, int width, const Style& style, bo
     const int ruleW = std::max(40, width - 2);
     const int textW = std::max(20, width - 12);
     out << std::string(static_cast<size_t>(ruleW), '-') << "\n";
+    for (const auto& row : documentRows(textW, style, editing, agentCursorLine)) out << row << "\n";
+    out << std::string(static_cast<size_t>(ruleW), '-') << "\n";
+    out << " Recent Activity:\n";
+    if (m_ops.empty()) {
+        out << "  (No collaborative edits recorded yet. Agents can edit " << m_path.string()
+            << " directly or via `glia plan`.)\n";
+    } else {
+        const size_t start = m_ops.size() > 5 ? m_ops.size() - 5 : 0;
+        for (size_t i = m_ops.size(); i-- > start;) {
+            const auto& op = m_ops[i];
+            const auto tp = std::chrono::system_clock::time_point(std::chrono::milliseconds(op.timestampEpochMs));
+            out << "  [rev " << op.rev << "] " << formatTimestamp(tp, absoluteTime, useUtc)
+                << " (" << op.actor << ") " << op.summary << "\n";
+        }
+    }
+}
 
+std::vector<std::string> PlanningEditor::documentRows(int textW, const Style& style, bool editing, int agentCursorLine) const {
+    std::vector<std::string> rows;
     // Soft-wraps a printable line into (startOffset, length) segments at word boundaries.
     auto wrapSpans = [&](const std::string& text) {
         std::vector<std::pair<size_t, size_t>> spans;
@@ -1209,15 +1267,20 @@ void PlanningEditor::render(std::ostream& out, int width, const Style& style, bo
         }
         size_t pos = 0;
         while (pos < text.size()) {
-            const size_t remain = text.size() - pos;
-            if (remain <= static_cast<size_t>(textW)) {
-                spans.push_back({pos, remain});
-                break;
+            size_t len = 0;
+            int used = 0;
+            while (pos + len < text.size()) {
+                const size_t next = glia::util::nextCluster(text, pos + len);
+                const int columns = glia::util::textWidth(text.substr(pos + len, next - pos - len));
+                if (len > 0 && used + columns > textW) break;
+                used += columns;
+                len = next - pos;
             }
-            size_t len = static_cast<size_t>(textW);
-            size_t breakAt = text.rfind(' ', pos + len);
-            if (breakAt != std::string::npos && breakAt > pos + (len / 2)) {
-                len = (breakAt - pos) + 1;  // keep trailing space on the wrapped segment for lossless cursor mapping
+            if (pos + len < text.size()) {
+                const size_t breakAt = text.rfind(' ', pos + len);
+                if (breakAt != std::string::npos && breakAt > pos + (len / 2)) {
+                    len = (breakAt - pos) + 1;  // keep trailing space on the wrapped segment for lossless cursor mapping
+                }
             }
             spans.push_back({pos, len});
             pos += len;
@@ -1284,16 +1347,15 @@ void PlanningEditor::render(std::ostream& out, int width, const Style& style, bo
                     const std::string paintedBefore = textColor ? style.paint(textColor, before) : before;
                     const std::string paintedAfter = textColor ? style.paint(textColor, after) : after;
                     const std::string padAfter = after.empty() ? " " : "";
-                    out << rowGutter
-                        << link("line:" + std::to_string(lineNo) + ":" + std::to_string(segStart),
-                                "Click to reposition cursor on line " + std::to_string(lineNo) + ".",
-                                paintedBefore + kCursorMark + paintedAfter + padAfter)
-                        << "\n";
+                    rows.push_back(rowGutter +
+                                   link("line:" + std::to_string(lineNo) + ":" + std::to_string(segStart),
+                                        tr("Click to reposition cursor on line {0}.", {std::to_string(lineNo)}),
+                                        paintedBefore + kCursorMark + paintedAfter + padAfter));
                 } else {
                     const std::string shown = chunk.empty() ? " " : chunk;
                     const std::string painted = textColor ? style.paint(textColor, shown) : shown;
-                    out << rowGutter << link("line:" + std::to_string(lineNo) + ":" + std::to_string(segStart),
-                                             "Click to place cursor on line " + std::to_string(lineNo) + ".", painted) << "\n";
+                    rows.push_back(rowGutter + link("line:" + std::to_string(lineNo) + ":" + std::to_string(segStart),
+                                                    tr("Click to place cursor on line {0}.", {std::to_string(lineNo)}), painted));
                 }
             }
         } else {
@@ -1304,26 +1366,95 @@ void PlanningEditor::render(std::ostream& out, int width, const Style& style, bo
                 const std::string shown = chunk.empty() ? " " : chunk;
                 const std::string painted = textColor ? style.paint(textColor, shown) : shown;
                 const std::string& rowGutter = (s == 0) ? gutter : contGutter;
-                out << rowGutter << link("line:" + std::to_string(lineNo) + ":" + std::to_string(segStart),
-                                         "Click or enter line:" + std::to_string(lineNo) + " to edit line " + std::to_string(lineNo) + ".", painted) << "\n";
+                rows.push_back(rowGutter + link("line:" + std::to_string(lineNo) + ":" + std::to_string(segStart),
+                                                tr("Click or enter line:{0} to edit line {0}.", {std::to_string(lineNo)}), painted));
             }
         }
     }
 
-    out << std::string(static_cast<size_t>(ruleW), '-') << "\n";
-    out << " Recent Activity:\n";
-    if (m_ops.empty()) {
-        out << "  (No collaborative edits recorded yet. Agents can edit " << m_path.string()
-            << " directly or via `glia plan`.)\n";
-    } else {
-        const size_t start = m_ops.size() > 5 ? m_ops.size() - 5 : 0;
-        for (size_t i = m_ops.size(); i-- > start;) {
-            const auto& op = m_ops[i];
-            const auto tp = std::chrono::system_clock::time_point(std::chrono::milliseconds(op.timestampEpochMs));
-            out << "  [rev " << op.rev << "] " << formatTimestamp(tp, absoluteTime, useUtc)
-                << " (" << op.actor << ") " << op.summary << "\n";
-        }
+    return rows;
+}
+
+Panel PlanningEditor::panel(const PanelSpace& space, const Style& style, bool editing, bool absoluteTime, bool useUtc) const {
+    Panel panel;
+    panel.title = tr("Shared Planning Editor");
+    const auto button = [&](const std::string& key, const std::string& label, const std::string& help) {
+        const std::string shown = " " + key + " " + label + " ";
+        return link(key, help, style.paint(&Theme::button, fitText(shown, space.text)));
+    };
+    std::vector<std::string> buttons = {
+        button("i", tr("Edit"), tr("Enter live multi-line editor (Esc exits, Ctrl+S flushes).")),
+        button("w", tr("Save"), tr("Merge and save immediately.")),
+        button("r", tr("Sync"), tr("Pull and 3-way merge external agent edits.")),
+        button("a", m_liveSync ? tr("Live: on") : tr("Live: off"), tr("Toggle real-time concurrent auto-sync and auto-flush.")),
+        button("f", tr("File"), tr("Open or create a different plan file.")),
+        button("u", tr("Undo"), tr("Undo last buffer edit.")),
+        button("y", tr("Redo"), tr("Redo buffer edit.")),
+    };
+    panel.pinned = flow(buttons, space.text);
+    if (!m_conflicts.empty()) {
+        const std::vector<std::string> choices = {
+            style.paint(&Theme::warning, tr("Overlapping edit:")),
+            link("c:human", tr("Keep human lines (blue) for the first overlapping edit."), style.paint(&Theme::button, " c:human " + tr("Keep Human") + " ")),
+            link("c:agent", tr("Keep agent lines (orange) for the first overlapping edit."), style.paint(&Theme::button, " c:agent " + tr("Keep Agent") + " ")),
+            link("c:both", tr("Keep both human and agent lines."), style.paint(&Theme::button, " c:both " + tr("Keep Both") + " ")),
+        };
+        for (const auto& row : flow(choices, space.text)) panel.pinned.push_back(row);
     }
+    panel.pinned.emplace_back();
+
+    const Agent agent = agentShown();
+    // The number, the badge and the rule take 10 columns, and the cursor one after the text.
+    panel.lines = documentRows(std::max(4, space.text - 11), style, editing, agent.presence ? agent.presence->line : -1);
+
+    const int width = space.side;
+    const auto wrapped = [&](std::vector<std::string>& to, const std::string& text, const std::string Theme::*color) {
+        for (const auto& row : wrapWords(text, width)) to.push_back(color ? style.paint(color, row) : row);
+    };
+    std::vector<std::string> document;
+    document.push_back(style.bold(fitText(glia::util::printable(m_path.filename().string()), width)));
+    document.push_back(style.paint(&Theme::dim, fitStart(glia::util::printable(m_path.parent_path().string()), width)));
+    const std::string state = !m_conflicts.empty()
+                                  ? style.paint(&Theme::warning, tr("OVERLAP ({0})", {std::to_string(m_conflicts.size())}))
+                              : m_dirty ? style.paint(&Theme::warning, tr("MODIFIED"))
+                                        : style.paint(&Theme::success, tr("SYNCED"));
+    const std::vector<std::pair<std::string, std::string>> facts = {
+        {tr("State"), state},
+        {tr("Mode"), editing ? style.paint(&Theme::highlight, tr("EDITING")) : style.paint(&Theme::header, tr("VIEW"))},
+        {tr("Revision"), std::to_string(m_revision)},
+        {tr("Live sync"), m_liveSync ? tr("ON") : tr("OFF")},
+    };
+    for (const auto& row : factRows(style, facts, width)) document.push_back(row);
+    panel.side.push_back({tr("Document"), document});
+
+    std::vector<std::string> people;
+    people.push_back(style.paint(&Theme::header, fitText("H " + tr("Human") + " L" + std::to_string(m_cursorRow + 1) + ":" +
+                                                             std::to_string(cursorColumn() + 1), width)));
+    if (agent.presence) {
+        const ActorPresence& p = *agent.presence;
+        wrapped(people, "A " + glia::util::printable(p.actor) + " L" + std::to_string(p.line) + " " +
+                            (agent.active ? tr(glia::util::printable(p.mode)) : tr("idle")) + ", " +
+                            tr("{0}s ago", {std::to_string(agent.seconds)}), &Theme::warning);
+        if (!p.note.empty()) wrapped(people, glia::util::printable(p.note), &Theme::dim);
+    } else {
+        people.push_back(style.paint(&Theme::warning, fitText("A " + tr("Agent") + ": " + tr("none active"), width)));
+    }
+    panel.side.push_back({tr("Collaborators"), people});
+
+    std::vector<std::string> activity;
+    if (m_ops.empty()) {
+        wrapped(activity, tr("No edits yet. Agents can edit the file or use glia plan."), &Theme::dim);
+    }
+    for (size_t i = m_ops.size(); i-- > 0;) {
+        const auto& op = m_ops[i];
+        const auto when = std::chrono::system_clock::time_point(std::chrono::milliseconds(op.timestampEpochMs));
+        const std::string who = op.actor == "human" ? tr("Human") : glia::util::printable(op.actor);
+        wrapped(activity, "r" + std::to_string(op.rev) + " " + who + ": " +
+                              trText(glia::util::printable(op.summary)), nullptr);
+        activity.push_back(style.paint(&Theme::dim, fitText("  " + trText(formatTimestamp(when, absoluteTime, useUtc)), width)));
+    }
+    panel.side.push_back({tr("Recent Activity"), activity, true});
+    return panel;
 }
 
 } // namespace glia::app

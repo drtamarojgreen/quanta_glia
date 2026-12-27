@@ -68,7 +68,7 @@ def test_absolute_paths_and_blank_leaves_a_side_out(files):
 
 def test_files_are_read_again_on_request(files, open_terminal):
     t = open_terminal(**files.environment)
-    t.click("9 Diff")
+    t.pick("9 Diff")
     t.click("< Original")
     t.send("old.txt\r")
     t.wait("5 lines")
@@ -127,7 +127,7 @@ def test_only_changes_hides_the_rest(files):
 # --------------------------------------------------------------- in a terminal ---
 def open_both(open_terminal, files, **options):
     t = open_terminal(**options, **files.environment)
-    t.click("9 Diff")
+    t.pick("9 Diff")
     t.click("< Original")
     t.wait("File in the container for the left side")
     t.send("old.txt\r")
@@ -139,7 +139,7 @@ def open_both(open_terminal, files, **options):
 
 def test_paths_are_typed_into_their_fields(open_terminal, files):
     t = open_terminal(columns=100, **files.environment)
-    t.click("9 Diff")
+    t.pick("9 Diff")
     t.click("> Modified")
     t.wait("File in the container for the right side")
     row = next(i for i, line in enumerate(t.screen()) if "> Modified" in line)
@@ -156,8 +156,8 @@ def test_the_comparison_has_line_numbers_and_no_pipes(open_terminal, files):
     t = open_both(open_terminal, files, columns=100, LC_ALL="C.UTF-8")
     screen = t.screen()
     first = next(i for i, line in enumerate(screen) if "one" in line)
-    assert re.fullmatch(r" +1    one +1    one *", screen[first])
-    assert re.fullmatch(r" +2  - two +2  \+ 2 *", screen[first + 1])
+    assert re.fullmatch(r" +1    one +1    one *▒?\s*", screen[first])      # up to the panel's edge
+    assert re.fullmatch(r" +2  - two +2  \+ 2 *▒?\s*", screen[first + 1])
     assert not any(mark in line for line in screen[first:first + 6] for mark in "|│┼")
 
 
@@ -179,20 +179,20 @@ def test_the_comparison_follows_the_width(open_terminal, files):
 
 def test_the_bar_works_while_a_path_is_being_typed(open_terminal, files):
     t = open_terminal(**files.environment)
-    t.click("9 Diff")
+    t.pick("9 Diff")
     t.click("< Original")
     t.send("old.txt")
     t.wait(" old.txt ")
-    t.click("S Settings")
+    t.pick("S Settings")
     t.wait("System Settings")
-    t.click("9 Diff")
+    t.pick("9 Diff")
     t.wait("5 lines")
 
 
 def test_a_long_file_scrolls_without_delay(open_terminal, files):
     (files.path / "long").write_text("".join(f"this is line number {i}\n" for i in range(1, 30001)))
     t = open_terminal(rows=30, **files.environment)
-    t.click("9 Diff")
+    t.pick("9 Diff")
     t.click("< Original")
     t.send("long\r")
     t.wait("30000 lines", timeout=20)
@@ -226,7 +226,7 @@ def test_host_and_container_files_can_be_compared_together(files, home):
 def test_host_toggle_works_in_a_terminal(open_terminal, home):
     (home / "local.txt").write_text(OLD)
     t = open_terminal(columns=120)
-    t.click("9 Diff")
+    t.pick("9 Diff")
     t.click("[ Left: Container")
     t.wait("[ Left: Host")
     t.click("< Original")

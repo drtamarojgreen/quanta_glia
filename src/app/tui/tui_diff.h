@@ -2,6 +2,7 @@
 #define GLIA_APP_TUI_DIFF_H
 
 #include "tui_container.h"
+#include "tui_screen.h"
 #include "tui_widgets.h"
 #include <ostream>
 #include <string>
@@ -40,8 +41,13 @@ public:
     };
     void render(std::ostream& out, int width, const Style& style, bool links, const std::string& containerId,
                 const Editing* editing = nullptr) const;
+    // The same for a terminal, with the fields and buttons kept in view.
+    Panel panel(const PanelSpace& space, const Style& style, const std::string& containerId,
+                const Editing* editing = nullptr) const;
 
 private:
+    std::vector<std::string> fields(int width, const Style& style, bool links, const Editing* editing) const;
+    void renderRows(std::ostream& out, int width, const Style& style) const;
     // A row of the page: line numbers counted from 1, or 0 where a side has no line.
     struct Row {
         size_t left = 0;

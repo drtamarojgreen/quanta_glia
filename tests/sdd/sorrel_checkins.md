@@ -17,3 +17,5 @@
 - glia_fact_enforcement_sip: Check every SDD measurement against its fact, and fail the suite when one does not hold.
 - [x] Use the ODT-required `.fact` extension for SDD specification files and update cardrunner references.
 - [ ] Run the migrated SDD suite and confirm every paired card reports Results that meet its same-named fact.
+- [x] Correct the SDD paths: cards in tests/sdd/cards and facts in tests/sdd/facts, as data/bypass.xml names them. bypass.xml and the expected facts are not edited.
+- [ ] Owner: restore tests/sorrel/sorrel_cli_invocation_sip.cpp and tests/sorrel/sorrel_create_file_sip.cpp, or retire their three bypass entries.

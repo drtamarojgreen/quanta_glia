@@ -16,7 +16,7 @@ def sdd(directory, home, *args, timeout=300):
 
 
 def facts(home, *lines, name="glia_audit"):
-    path = home / "tests" / "sdd" / "facts" / f"{name}.facts"
+    path = home / "tests" / "sdd" / "facts" / f"{name}.fact"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n")
 

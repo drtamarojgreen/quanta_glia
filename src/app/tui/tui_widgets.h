@@ -48,6 +48,15 @@ std::vector<std::string> card(const Style& style, const std::string& title, cons
 // Puts columns of lines next to each other, where left is leftWidth columns wide.
 std::vector<std::string> beside(const std::vector<std::string>& left, int leftWidth, const std::vector<std::string>& right);
 
+// Puts the items, such as buttons, on as many rows as they need.
+std::vector<std::string> flow(const std::vector<std::string>& items, int width);
+
+// Names and values in two columns. A value that doesn't fit beside its name goes below it.
+std::vector<std::string> factRows(const Style& style, const std::vector<std::pair<std::string, std::string>>& facts, int width);
+
+// Shortens plain text from the start, for a path, whose end matters most.
+std::string fitStart(const std::string& text, int width);
+
 class ThemeManager {
 public:
     ThemeManager();

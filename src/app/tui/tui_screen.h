@@ -1,14 +1,22 @@
 #ifndef GLIA_APP_TUI_SCREEN_H
 #define GLIA_APP_TUI_SCREEN_H
 
+#include "tui_macro.h"
+#include "tui_menu.h"
 #include "tui_widgets.h"
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 namespace glia::app {
+
+// Selecting this, followed by a field's key, opens the file browser for the field.
+inline const std::string kBrowsePrefix = "browse:";
+// The Browse button that fits in the columns, or nothing.
+std::string browseButton(const Style& style, const std::string& field, int columns);
 
 // Marks label as selectable with the mouse or keyboard. Selecting it enters input, and
 // help is shown at the bottom of the screen while it is highlighted.
@@ -34,6 +42,9 @@ struct NavItem {
     std::string label;
     std::string help;
     bool active = false;
+    std::string group;     // the title of its menu
+    std::string groupId;   // the same in English
+    bool disabled = false;
 };
 
 struct PopupButton {
@@ -41,6 +52,31 @@ struct PopupButton {
     std::string label;
     std::string help;
     bool main = false;
+};
+
+struct PanelSection {
+    std::string title;
+    std::vector<std::string> lines;
+    bool shrinks = false;  // may show fewer lines where the height is short, as for a list of what is recent
+};
+
+// A page in a terminal. It is drawn to fill the space between the menu and the status bar.
+struct Panel {
+    std::string title;
+    std::vector<std::string> pinned;  // above what scrolls
+    std::vector<std::string> lines;   // scroll
+    std::vector<PanelSection> side;   // stay in place
+    bool byColumn = false;            // Tab goes down the columns of links in lines
+    bool stacked = false;             // the side didn't fit, so it follows lines
+    int sideWidth = 0;
+};
+
+// What a panel can be written in.
+struct PanelSpace {
+    int text = 0;  // columns of the main part
+    int side = 0;  // columns of a side section
+    int rows = 0;  // of the main part, with what is pinned
+    bool split = false;
 };
 
 // A dialog over the page, which can't be used until the dialog is answered.
@@ -57,31 +93,63 @@ struct Frame {
     std::string banner;   // the same for plain output
     std::vector<NavItem> nav;
     std::string breadcrumbs;
+    std::string location;  // in the menu bar of a terminal
+    std::optional<Panel> panel;  // drawn instead of the body
     std::string body;     // scrolls when it doesn't fit
     std::string summary;  // the status bar of a terminal
     std::string status;   // the same for plain output
     std::string help;     // shown when nothing is highlighted
     std::vector<std::string> fields;  // inputs of links that text can be typed into
+    std::vector<std::string> browsable;  // those of them that take a file
     std::optional<Popup> popup;       // only in a terminal
     bool spacious = true;
 };
 
-// Draws frames and reads input. In a terminal the navigation bar stays at the top, the help
-// at the bottom, and the mouse works. Otherwise frames are printed whole and input is read
+// Draws frames and reads input. In a terminal the menus drop down from the top row, the
+// help is at the bottom, and the mouse works. Otherwise frames are printed whole and input is read
 // line by line.
 class Screen {
 public:
     Screen();
+    ~Screen();
+    Screen(const Screen&) = delete;
+    Screen& operator=(const Screen&) = delete;
     const bool interactive;
     // Columns a page can fill, and the text of a dialog.
     int columns() const;
     int popupColumns() const;
+    // Rows between the menu and the status bar.
+    int pageRows() const;
+    int terminalRows() const;
+    int terminalColumns() const;
+    // Writes the panel for the space there is, with its side below if it doesn't fit beside.
+    Panel arrange(bool hasSide, const std::function<Panel(const PanelSpace&)>& write) const;
     // Rows of the page that were visible when it was last drawn, or 0.
     int visibleRows = 0;
     void setTheme(const Theme& theme);
+    // Dense panels have no shadow below them, and so a row more each.
+    void setDense(bool dense);
     // Whether output goes to a terminal that can show line-drawing characters.
     static bool hasLines();
     Style style() const;
+
+    struct Hooks {
+        // Handles what a menu does in place. place is the prompt of the page it is on. False
+        // lets the page handle the input, which can have become another.
+        std::function<bool(std::string& input, const std::string& place)> act;
+        // Opens the file browser for a field or prompt, by its key or label, which has the text.
+        std::function<std::optional<std::string>(const std::string& id, const std::string& text)> browse;
+        // Asked before a step of the macro is entered. False stops it.
+        std::function<bool(const MacroStep& step)> allow;
+        std::function<void(const std::string& message, bool finished)> played;
+    };
+    // The macro is recorded and played here, where everything is entered. It has to outlive
+    // this. A dialog is never recorded or played, and nor is a secret.
+    void connect(Macro* macro, Hooks hooks);
+    // The key of the open page in the menus.
+    std::string openKey() const;
+    // The page as it is, for a dialog over it.
+    Frame page() const;
 
     void show(const Frame& frame);
     // Returns what was typed, or the input of the selected link. At the end of input
@@ -104,7 +172,9 @@ public:
         std::string next;      // the link that was clicked to end it, if any
     };
     // Edits text in place. render draws the frame with the text and its cursor position.
-    Edit edit(std::string text, const std::string& help, const std::function<Frame(const std::string*, size_t)>& render);
+    // browsable fields and prompts open the file browser with Ctrl+O, or their Browse.
+    Edit edit(std::string text, const std::string& help, const std::function<Frame(const std::string*, size_t)>& render,
+              bool browsable = false);
 
     enum class DocKeyKind {
         Text, Enter, Backspace, Delete, Left, Right, Up, Down,
@@ -112,7 +182,7 @@ public:
     };
     struct DocKey {
         DocKeyKind kind = DocKeyKind::Text;
-        char text = 0;
+        std::string text;
         std::string clickedInput;
         int clickedOffset = -1;
     };
@@ -123,6 +193,21 @@ public:
                              const std::function<bool()>& onIdle = nullptr,
                              int idleTimeoutMs = 80);
 
+    struct ModalKey {
+        enum class Kind {
+            Text, Enter, Backspace, Delete, EraseLine, Left, Right, Up, Down, Home, End,
+            PageUp, PageDown, WheelUp, WheelDown, Tab, ShowAll, Click
+        };
+        Kind kind = Kind::Text;
+        std::string text;
+        std::string input;  // of what was clicked
+    };
+    // A pop-up that handles its own keys, until onKey returns false or Esc closes it. It is
+    // never recorded or played, and the page is as it was afterwards.
+    void modal(const std::function<Frame()>& render, const std::function<bool(const ModalKey&)>& onKey);
+    // The lines that a pop-up shows without scrolling.
+    int popupRows() const;
+
     // The input of the highlighted link.
     std::string focus;
 
@@ -132,7 +217,8 @@ public:
     // These keep the last frame on the screen.
     // Nothing is returned if the prompt was cancelled. It can be left through the navigation
     // bar as well, and then next is set to the feature's input.
-    std::optional<std::string> askField(const std::string& label, const std::string& help, std::string& next);
+    std::optional<std::string> askField(const std::string& label, const std::string& help, std::string& next,
+                                        bool secret = false, bool browsable = false);
     // Returns the key of the button that was picked. Esc and the end of input pick the first
     // one, which is highlighted at first and has to be the one that does nothing. Only for
     // a terminal.
@@ -149,7 +235,7 @@ public:
 
 private:
     enum class Modal { None, Field };
-    enum class Group { Nav, Page, PopupBody, PopupButtons };
+    enum class Group { Page, PopupBody, PopupButtons };
     struct Item {
         std::string input;
         std::string help;
@@ -165,7 +251,16 @@ private:
     void setFrame(const Frame& frame);
     void print() const;
     std::string layoutLine(const std::string& line, int columns, int row, std::vector<Hit>& hits, const std::string& base);
-    void remember(const std::vector<Hit>& found, Group group);
+    void remember(const std::vector<Hit>& found, Group group, bool pinned = false);
+    int drawPanel(std::vector<std::string>& rows, int columns, int height);
+    void drawBody(std::vector<std::string>& rows, int columns, int height);
+    void drawMenu(std::vector<std::string>& rows, int columns, int height);
+    std::string menuBar(int columns);
+    bool asksForMenu(int key, int row, int column);
+    void record(MacroStep step);
+    void stopPlaying(const std::string& message, bool finished = false);
+    bool pauseForStep(int milliseconds);
+    const MacroStep* nextStep(const std::string& place, std::initializer_list<MacroStep::Kind> kinds);
     void drawPopup(std::vector<std::string>& rows, int columns);
     void draw(const std::string& prompt, const std::string& typed);
     std::string read(const std::string& prompt, const std::function<void()>& resized = nullptr,
@@ -177,6 +272,17 @@ private:
     const Item* focused() const;
 
     Theme m_theme;
+    bool m_dense = false;
+    MainMenu m_menu;
+    bool m_menuPending = false;  // asked for while editing
+    int m_menuGroup = -1;        // the one that was asked for
+    int m_barFirst = 0;          // the title at the left, where they don't all fit
+    int m_menuLeft = 0;          // below the open title
+    Macro* m_macro = nullptr;
+    Hooks m_hooks;
+    std::string m_place;  // of the last prompt
+    std::string m_browseFirst;   // the field that is to be edited by browsing
+    std::string m_browsePrompt;  // the prompt being asked, if it takes a file
     Frame m_frame;
     Modal m_modal = Modal::None;
     bool m_editing = false;

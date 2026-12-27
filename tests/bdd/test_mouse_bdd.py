@@ -30,7 +30,7 @@ class Terminal:
     def __init__(self, home, rows=40, columns=100, **extra):
         self.master, self.slave = pty.openpty()
         self.resize(rows, columns)
-        env = {**env_for(home), "TERM": "xterm-256color", "LC_ALL": "C", **extra}
+        env = {**env_for(home), "TERM": "xterm-256color", "LC_ALL": "C", "GLIA_LANG": "", **extra}
         self.before = termios.tcgetattr(self.slave)
         self.process = subprocess.Popen([GLIA, "status"], stdin=self.slave, stdout=self.slave, stderr=self.slave,
                                         cwd=str(home), env=env, start_new_session=True)
@@ -83,6 +83,20 @@ class Terminal:
             if text in line:
                 return self.mouse(0, row, line.index(text) + 1)
 
+    MENUS = {"File": "BOWFUX", "Work": "102C9", "Monitor": "A!348*", "Reference": "567HP", "Session": "SITLQ",
+             "Macro": "GmMK"}
+
+    def open_menu(self, title):
+        """Clicks a title in the menu bar, which is the only row where it is looked for."""
+        self.wait(title)
+        self.mouse(0, 0, self.screen()[0].index(f" {title} ") + 1)
+
+    def pick(self, item):
+        """Selects an item of a menu, given as its key and its label."""
+        key, label = item.split(" ", 1)
+        self.open_menu(next(title for title, keys in self.MENUS.items() if key in keys))
+        self.click(f"{key}  {label}")
+
     def help(self):
         return " ".join(row.strip() for row in self.screen()[-2:])
 
@@ -100,7 +114,7 @@ def open_terminal(home):
 
     def start(**options):
         opened.append(Terminal(home, **options))
-        opened[-1].wait("1 Dashboard")
+        opened[-1].wait(" Monitor ")
         return opened[-1]
     yield start
     for terminal in opened:
@@ -112,9 +126,9 @@ def open_terminal(home):
     ("S Settings", "System Settings"), ("* Benchmarks", "System Benchmarks"),
     ("C Container", "Container Workspace"), ("H Help", "Keyboard Cheat Sheet"), ("P Palette", "Palette Search"),
 ])
-def test_clicking_the_top_bar_opens_the_feature(open_terminal, label, heading):
+def test_clicking_in_the_menus_opens_the_feature(open_terminal, label, heading):
     t = open_terminal()
-    t.click(label)
+    t.pick(label)
     t.wait(heading)
 
 
@@ -124,50 +138,53 @@ def test_the_bar_is_on_top_and_the_help_at_the_bottom(open_terminal, rows, colum
     screen = t.screen()
     assert len(screen) == rows
     assert all(len(line) <= columns for line in screen)
-    assert "1 Dashboard" in screen[1]
-    assert screen[-2].startswith(" Help: ")
+    assert "File" in screen[0]
+    help_at = next(i for i, line in enumerate(screen) if line.startswith(" Help: "))
+    assert help_at >= rows - 2
     assert "then Enter." in t.help()          # wrapped rather than cut off
-    assert "Glia:" in screen[-3]
+    assert "Glia:" in screen[help_at - 1]
 
 
 def test_arrow_keys_pick_a_feature_and_show_its_help(open_terminal):
     t = open_terminal()
-    t.send(RIGHT)
+    t.send(RIGHT)                            # opens the menu at the open feature
+    t.wait("Help: System status, and every command")
+    t.send(DOWN * 2)
     t.wait("Help: Branch and changes of each repository")
-    t.send(RIGHT)
+    t.send(RIGHT + DOWN * 2)                 # in the next menu
     t.wait("Help: What happened in this session")
     t.send("\r")
     t.wait("Notifications History")
     t.send(LEFT)
-    t.wait("Help: Branch and changes")      # starts from the open feature
+    t.wait("Help: What happened in this session")      # starts from the open feature
 
 
 def test_the_bar_leaves_the_container_page_and_other_pages(open_terminal):
     t = open_terminal()
-    t.click("C Container")
+    t.pick("C Container")
     t.wait("Container Workspace")
-    t.click("1 Dashboard")                 # on the page itself, 1 is the container ID
+    t.pick("1 Dashboard")                 # on the page itself, 1 is the container ID
     t.wait("- Commands -")
-    t.click("H Help")
-    t.click("9 Diff")
+    t.pick("H Help")
+    t.pick("9 Diff")
     t.wait("Side-by-Side Diff Viewer")
-    t.click("P Palette")
-    t.click("S Settings")
+    t.pick("P Palette")
+    t.pick("S Settings")
     t.wait("System Settings")
     t.send("V\r")
     t.wait("(Vim)")
-    t.click("9 Diff")
+    t.pick("9 Diff")
     t.wait("Glia:")
     t.wait("Side-by-Side Diff Viewer")
 
 
 def test_every_field_and_button_has_help_at_the_bottom(open_terminal):
     t = open_terminal()
-    t.click("C Container")
+    t.pick("C Container")
     t.wait("Container Workspace")
     for text in ("ID or name of a running container", "What git clone gets", "The commit to start from",
                  "Clone, check out the commit", "Copy the repository as it is now", "Remove the repository and archives",
-                 "File or directory to copy", "Write what changed since the commit", "Copy REPO.patch to the host",
+                 "File or directory to copy", "Pick a file in the file browser", "Write what changed since the commit", "Copy REPO.patch to the host",
                  "Copy the path above"):
         t.send("\t")
         t.wait("Help: " + text)
@@ -178,7 +195,7 @@ def test_every_field_and_button_has_help_at_the_bottom(open_terminal):
 
 def test_clicking_a_field_edits_it_and_escape_keeps_it(open_terminal):
     t = open_terminal()
-    t.click("C Container")
+    t.pick("C Container")
     t.click("(empty)")                      # the value row belongs to the field too
     t.wait("Help: ID or name of a running container")
     t.send("boy\x7fx1\r")
@@ -201,7 +218,7 @@ def test_setup_and_clean_with_the_mouse(home, tmp_path, open_terminal):
     inside.mkdir()
     t = open_terminal(rows=50, FAKE_HOME=str(inside), FAKE_LOG=str(tmp_path / "log"),
                       PATH=f"{docker.parent}{os.pathsep}{os.environ['PATH']}")
-    t.click("C Container")
+    t.pick("C Container")
     for field, value in (("1 Container ID", "box1"), ("2 Repository URL", str(remote)), ("3 Commit hash", git(clone, "rev-parse", "HEAD"))):
         t.click(field)
         t.wait("Esc cancels")
@@ -252,7 +269,7 @@ def test_clicking_a_command_asks_then_runs_it(home, open_terminal):
 
 def test_palette_entries_can_be_clicked(open_terminal):
     t = open_terminal()
-    t.click("P Palette")
+    t.pick("P Palette")
     t.wait("Palette Search")
     assert "Letters of a command's name" in t.help()
     t.send("/^about$/\r")
@@ -261,18 +278,18 @@ def test_palette_entries_can_be_clicked(open_terminal):
 
 
 def test_the_wheel_and_keys_scroll_but_the_bar_stays(open_terminal):
-    t = open_terminal(rows=24, columns=80)
+    t = open_terminal(rows=18, columns=80)
     t.wait("Lines 1-")
     t.mouse(65, 10, 10)
     t.wait("Lines 4-")
     t.send(DOWN)
     screen = t.wait("Lines 5-")
-    assert "1 Dashboard" in screen[1]
+    assert "Monitor" in screen[0]
     t.mouse(64, 10, 10)
     t.wait("Lines 2-")
     t.send(UP * 5)
     t.wait("Lines 1-")
-    t.click("9 Diff")                      # the bar is still where it is drawn
+    t.pick("9 Diff")                      # the bar is still where it is drawn
     t.wait("Side-by-Side Diff Viewer")
 
 
@@ -306,18 +323,18 @@ def test_a_locked_session_has_no_top_bar(open_terminal):
     t = open_terminal()
     t.send("L\r")
     screen = t.wait("Enter PIN to unlock")
-    assert not any("1 Dashboard" in row for row in screen)
+    assert not any(" Monitor " in row for row in screen)
     t.send("0\r")
     t.wait("Invalid PIN")
     t.send("1234\r")
-    t.wait("1 Dashboard")
+    t.wait(" Monitor ")
 
 
 @pytest.mark.parametrize("leave", ["click", "q\r", "\x04", "\x03", signal.SIGTERM])
 def test_leaving_restores_the_terminal(open_terminal, leave):
     t = open_terminal()
     if leave == "click":
-        t.click("Q Quit")
+        t.pick("Q Quit")
         t.click("y Quit")
     elif isinstance(leave, str):
         t.send(leave)

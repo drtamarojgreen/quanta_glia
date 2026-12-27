@@ -26,12 +26,36 @@ struct ExecResult {
 // that didn't originate in this program must go through here before reaching a shell.
 inline std::string shellQuote(const std::string& s) {
 #ifdef _WIN32
-    std::string out = "\"";
+    // Two readers: the program splits its command line at quotes, where backslashes before a
+    // quote escape, and cmd.exe, before that, doesn't know those escapes. So the argument is
+    // quoted for the program, and then every character that means something to cmd.exe is
+    // escaped for it, the quotes too, so that it never takes data for an operator or variable.
+    std::string quoted = "\"";
+    size_t slashes = 0;
     for (char c : s) {
-        if (c == '"') out += '\\';
+        if (c == '\\') {
+            ++slashes;
+            continue;
+        }
+        if (c == '%') {
+            // Outside the quotes, so no variable name can be read between two percent signs.
+            quoted.append(slashes * 2, '\\');
+            quoted += "\"%\"";
+        } else {
+            quoted.append(c == '"' ? slashes * 2 + 1 : slashes, '\\');
+            quoted += c == '\n' || c == '\r' ? ' ' : c;  // a command line can't hold a line break
+        }
+        slashes = 0;
+    }
+    quoted.append(slashes * 2, '\\');
+    quoted += '"';
+    const std::string special = "()%!^\"<>&|";
+    std::string out;
+    for (char c : quoted) {
+        if (special.find(c) != std::string::npos) out += '^';
         out += c;
     }
-    return out + "\"";
+    return out;
 #else
     std::string out = "'";
     for (char c : s) {

@@ -14,6 +14,7 @@ struct CommandMetadata {
     std::string target;
     std::map<std::string, std::string> params;
     std::map<std::string, std::vector<std::string>> lists;
+    std::string plugin;  // that it comes from, if it does
 };
 
 struct RuleGlobals {

@@ -31,8 +31,12 @@ GLIA_COMMON_SOURCES := \
 	src/util/repo_archive.cpp \
 	src/util/xml_parser.cpp \
 	src/util/translator.cpp \
+	src/util/unicode.cpp \
+	src/util/i18n.cpp \
+	src/util/user_files.cpp \
 	src/core/state.cpp \
 	src/app/command_loader.cpp \
+	src/app/plugins.cpp \
 	src/app/command_factory.cpp \
 	src/app/glia_git_cmds.cpp \
 	src/app/glia_workspace_cmds.cpp \
@@ -57,6 +61,12 @@ GLIA_COMMON_SOURCES := \
 	src/app/tui/tui_diff.cpp \
 	src/app/tui/tui_planning.cpp \
 	src/app/tui/tui_screen.cpp \
+	src/app/tui/tui_menu.cpp \
+	src/app/tui/tui_panels.cpp \
+	src/app/tui/tui_macro.cpp \
+	src/app/tui/tui_configuration.cpp \
+	src/app/tui/tui_browser.cpp \
+	src/app/status_actions.cpp \
 	src/app/audit_cmd.cpp \
 	src/app/config_cmd.cpp \
 	src/app/annotate_cmd.cpp \
@@ -99,6 +109,12 @@ SORREL_SOURCES := \
 	src/app/tui/tui_diff.cpp \
 	src/app/tui/tui_planning.cpp \
 	src/app/tui/tui_screen.cpp \
+	src/app/tui/tui_menu.cpp \
+	src/app/tui/tui_panels.cpp \
+	src/app/tui/tui_macro.cpp \
+	src/app/tui/tui_configuration.cpp \
+	src/app/tui/tui_browser.cpp \
+	src/app/status_actions.cpp \
 	src/app/annotate_cmd.cpp \
 	src/app/audit_cmd.cpp \
 	src/app/config_cmd.cpp \
@@ -112,11 +128,15 @@ SORREL_SOURCES := \
 	src/app/glia_plan_cmd.cpp \
 	src/app/genome_cmd.cpp \
 	src/app/command_loader.cpp \
+	src/app/plugins.cpp \
 	src/app/command_factory.cpp \
 	src/core/state.cpp \
 	src/util/repo_archive.cpp \
 	src/util/xml_parser.cpp \
 	src/util/translator.cpp \
+	src/util/unicode.cpp \
+	src/util/i18n.cpp \
+	src/util/user_files.cpp \
 	src/config/config.cpp \
 	src/harvest/harvester.cpp \
 	src/prune/pruner.cpp \
@@ -131,7 +151,11 @@ SORREL_SOURCES := \
 	src/platform/platform.cpp
 
 SDD_TEST_SOURCES := \
-	tests/sdd/cards/GliaAppClass.cpp \
+	tests/sdd/cardrunner.cpp \
+	tests/sdd/cards/enhancements.cpp \
+	tests/sdd/cards/glia_audit.cpp \
+	tests/sdd/cards/qtl.cpp \
+	tests/sdd/cards/workflow_commands.cpp \
 	tests/sdd/cards/EnhancementsClass.cpp \
 	tests/sdd/cards/WorkflowClass.cpp \
 	tests/sdd/cards/WasteClass.cpp \
@@ -158,6 +182,12 @@ SDD_TEST_SOURCES := \
 	src/app/tui/tui_diff.cpp \
 	src/app/tui/tui_planning.cpp \
 	src/app/tui/tui_screen.cpp \
+	src/app/tui/tui_menu.cpp \
+	src/app/tui/tui_panels.cpp \
+	src/app/tui/tui_macro.cpp \
+	src/app/tui/tui_configuration.cpp \
+	src/app/tui/tui_browser.cpp \
+	src/app/status_actions.cpp \
 	src/app/annotate_cmd.cpp \
 	src/app/audit_cmd.cpp \
 	src/app/config_cmd.cpp \
@@ -171,8 +201,12 @@ SDD_TEST_SOURCES := \
 	src/util/repo_archive.cpp \
 	src/util/xml_parser.cpp \
 	src/util/translator.cpp \
+	src/util/unicode.cpp \
+	src/util/i18n.cpp \
+	src/util/user_files.cpp \
 	src/core/state.cpp \
 	src/app/command_loader.cpp \
+	src/app/plugins.cpp \
 	src/app/command_factory.cpp \
 	src/app/glia_waste_cmds.cpp \
 	src/app/genome_cmd.cpp \

@@ -84,7 +84,7 @@ def site(home, tmp_path):
 
 def open_dialog(open_terminal, site, **options):
     t = open_terminal(**{"rows": 44, "columns": 120, **options}, **site.environment)
-    t.click("C Container")
+    t.pick("C Container")
     t.wait("- Container Workspace -")
     t.send("U\r")
     t.wait("- Push Changes -")
@@ -337,25 +337,25 @@ def test_workflow_help_has_the_commands(home):
 def test_quitting_asks_first(open_terminal, ask):
     t = open_terminal()
     for answer in ("\x1b", "n", "\r"):        # Stay is highlighted
-        t.click("Q Quit") if ask == "click" else t.send(ask)
+        t.pick("Q Quit") if ask == "click" else t.send(ask)
         t.wait("- Quit -")
         t.send(answer)
         t.wait("Glia: ")
-    t.click("Q Quit") if ask == "click" else t.send(ask)
+    t.pick("Q Quit") if ask == "click" else t.send(ask)
     t.click("y Quit")
     assert t.process.wait(timeout=8) == 0
 
 
 def test_quitting_from_the_container_page(open_terminal):
     t = open_terminal()
-    t.click("C Container")
+    t.pick("C Container")
     t.click("1 Container ID")
     t.send("box1\r")
-    t.click("Q Quit")
+    t.pick("Q Quit")
     t.wait("changes that aren't saved")
     t.send("n")
     t.wait("Container: ")                     # still on the page
-    t.click("Q Quit")
+    t.pick("Q Quit")
     t.wait("- Quit -")
     t.send("y")
     assert t.process.wait(timeout=8) == 0

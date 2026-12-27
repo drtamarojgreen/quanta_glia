@@ -48,7 +48,7 @@ def test_a_highlighted_field_has_one_color(open_terminal):
 @pytest.mark.parametrize("locale", [{"LC_ALL": "C.UTF-8"}, {"LC_ALL": "", "LC_CTYPE": "", "LANG": "en_US.utf8"}])
 def test_panels_are_shaded_in_a_utf8_locale(open_terminal, locale):
     t = open_terminal(columns=100, rows=40, **locale)
-    t.click("C Container")
+    t.pick("C Container")
     screen = t.wait("Container Workspace")
     top = row_of(t, "Container Workspace")
     page = screen[top:-5]
@@ -63,7 +63,7 @@ def test_panels_are_shaded_in_a_utf8_locale(open_terminal, locale):
 
 def test_dialogs_are_shaded_too(open_terminal):
     t = open_terminal(columns=100, LC_ALL="C.UTF-8")
-    t.click("Q Quit")
+    t.pick("Q Quit")
     screen = t.wait("Leave glia")
     row = next(i for i, line in enumerate(screen) if "Leave glia" in line)
     assert "▒" in screen[row] and "│" not in screen[row]
@@ -71,7 +71,7 @@ def test_dialogs_are_shaded_too(open_terminal):
 
 def test_the_space_beside_a_highlighted_button_keeps_the_panels_color(open_terminal):
     t = open_terminal(columns=100, LC_ALL="C.UTF-8")
-    t.click("C Container")
+    t.pick("C Container")
     t.click("A Archive")
     t.wait("Enter a valid")
     row = next(line for line in t.last()[0].split("\r\n") if " A Archive " in line)

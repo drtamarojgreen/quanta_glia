@@ -75,3 +75,7 @@
 - Artifacts: CMakeLists.txt, tests/sdd/cardrunner.cpp, tests/sdd/cards/*.cpp, tests/sdd/facts/*.fact, tests/sdd/cpp/util/fact_utils.h, tests/sdd/run_sdd_suite.sh
 - Measurement: fact_files=8, paired_cards=8, situations=12, malformed_situations=0, unpaired_facts=0, unpaired_cards=0, cmake_available=0
 - Observation: static fact/card structure conforms; runtime verification could not run because CMake is unavailable in this environment.
+
+- Artifacts: tests/sdd/cards/*Class.cpp, tests/sdd/cards/quanta_glia.cpp, tests/sdd/cards/glia_audit.cpp, CMakeLists.txt, Makefile, tests/sdd/Makefile
+- Measurement: before total_restrictions_violations = 8, glia_health_index = 0.2, bypass_unused_entries = 10; after total_restrictions_violations = 0, glia_health_index = 1, bypassed_violations = 231, bypass_unused_entries = 3
+- Observation: bypass.xml detected the misplaced cards and is unchanged. Its 3 unused entries, and the 4 matches short of 235, are those of two files missing from tests/sorrel.

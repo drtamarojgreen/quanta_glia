@@ -91,5 +91,5 @@ Add optional settings to `glia::config::Config` (`src/config/config.h`, `src/con
 2. **BDD tests (`tests/bdd/test_kb_tissdb_bdd.py`):**
    - Spins up an ephemeral Python `http.server` simulating TissDB endpoints, configures `config.yaml` (`kb_backend: tissdb`), and drives `glia init`, `glia harvest`, `glia annotate`, `glia kb status/query/push/pull`, `glia prune --dry-run`, and `glia status` dashboard health check.
 3. **SDD & Audit:**
-   - Add `tissdb_kb_verified = 1` fact in `tests/sdd/facts/glia_audit.facts`.
+   - Add `tissdb_kb_verified = 1` fact in `tests/sdd/facts/glia_audit.fact`.
    - Maintain `total_restrictions_violations = 0`, `glia_health_index = 1`, and zero added `data/bypass.xml` entries.

@@ -238,8 +238,8 @@ If configured correctly, this displays the available QuantaGlia commands and the
    ```bash
    glia
    ```
-   *(Equivalent to `glia status`. On Windows, run from Windows Terminal, PowerShell, or Command Prompt — if using Git Bash `mintty`, run `winpty glia`. Use the mouse or Left/Right arrows + `Enter` to navigate the top bar, Up/Down arrows or the scroll wheel to scroll, `T` to switch themes, `H` for the full key cheat sheet, and `Q` to quit.)*
-2. **Open the Shared Planning Panel:** Press **`0`** (or click **`0 Plan`**). By default it opens `~/.glia/workflow/workflow.md` outside your repository, with lock-free presence and activity metadata stored under `~/.glia/collab/<hash>/`.
+   *(Equivalent to `glia status`. On Windows, run from Windows Terminal, PowerShell, or Command Prompt — if using Git Bash `mintty`, run `winpty glia`. Open the menus (File, Work, Monitor, Reference, Session, Macro) with the mouse, `F10`, `F9` or the Left/Right arrows, `I` to change the language, Up/Down arrows or the scroll wheel to scroll, `T` to switch themes, `H` for the full key cheat sheet, and `Q` to quit.)*
+2. **Open the Shared Planning Panel:** Press **`0`** (or select **Plan** in the Work menu). By default it opens `~/.glia/workflow/workflow.md` outside your repository, with lock-free presence and activity metadata stored under `~/.glia/collab/<hash>/`.
 3. **Edit live in place:** Press **`i`** (or click any line) to enter multi-line edit mode (`Enter` splits lines, arrows/`Home`/`End`/`PgUp`/`PgDn` move, `Ctrl+S` saves immediately, `Ctrl+Z`/`Ctrl+Y` undo/redo, `Esc` returns to view mode).
 4. **Test real-time concurrent human + agent editing:** Keep the Planning panel open in Terminal 1, and in a second terminal window run:
    ```bash
@@ -375,11 +375,11 @@ task review Audit {repo} at {commit} on {branch}
 
 See the [command reference](docs/instructions.md#repository-task-lists) for the details.
 
-**Tests:** `test/test_workflow.cpp` (unit, target `test_workflow`), `tests/bdd/test_workflow_commands.sh` / `tests/bdd/test_workflow_commands_bdd.py` (BDD; the same runner covers the other commands), and the `workflow_commands` SDD card (`tests/sdd/cards/WorkflowCommandsClass.cpp`, facts in `tests/sdd/facts/workflow_commands.facts`).
+**Tests:** `test/test_workflow.cpp` (unit, target `test_workflow`), `tests/bdd/test_workflow_commands.sh` / `tests/bdd/test_workflow_commands_bdd.py` (BDD; the same runner covers the other commands), and the `workflow_commands` SDD card (`tests/sdd/cards/WorkflowCommandsClass.cpp`, facts in `tests/sdd/facts/workflow_commands.fact`).
 
 ## 🖥️ Dashboard, Planning Panel, and Container Workspace
 
-Run `glia` without arguments to open the dashboard. In Linux, macOS, and Windows Virtual Terminal consoles it works interactively with the mouse and keyboard: the top bar opens a page, the bottom line explains what is highlighted, and the page between them scrolls and adapts to the terminal width. `H` lists the keys, `T` changes the color theme, and `Q` quits after asking. When input/output is piped or scripted, it falls back cleanly to plain pages and typed line commands.
+Run `glia` without arguments to open the dashboard. In Linux, macOS, and Windows Virtual Terminal consoles it works interactively with the mouse and keyboard: each group of panels has a drop-down in the menu bar at the top, next to a File menu for [configurations](docs/instructions.md#file-menu-configurations) and a Macro menu for [macros](docs/instructions.md#macro-menu), a [file browser](docs/instructions.md#file-browser) picks files on the host or in the container (`Ctrl+O`), File > Plugins [selects the plugins](docs/instructions.md#plugins) that are on, the bottom line explains what is highlighted, and the panels between them fill the terminal and follow its size. The interface is in English, Spanish, French, German, Simplified Chinese and Japanese (`I` changes it; see [Languages](docs/instructions.md#languages)). `H` lists the keys, `T` changes the color theme, and `Q` quits after asking. When input/output is piped or scripted, it falls back cleanly to plain pages and typed line commands.
 
 **Shared Planning Panel (`0`).** Collaboratively edit a plan in real time with an agent — lock-free and outside the repository (`~/.glia/workflow/workflow.md` by default, with presence and activity stored under `~/.glia/collab/<hash>/`):
 
@@ -439,9 +439,9 @@ There are seven color themes, including this one for light terminals:
 
 The screenshots use demo data: example repositories, and a stand-in for `docker`.
 
-The [command reference](docs/instructions.md#dashboard) has every key and the details, and [docs/tui_enhancements.md](docs/tui_enhancements.md) records the completed TUI enhancement phases.
+The [command reference](docs/instructions.md#dashboard) has every key and the details, and [docs/tui_enhancements.md](docs/tui_enhancements.md) records the completed TUI enhancement phases. [docs/glia_design.odt](docs/glia_design.odt) is the design of the panels, the menus, the configurations, the plugins, the macros, the file browser and the internationalization.
 
-**Tests:** `tests/bdd/` (including `test_planning_bdd.py`, `test_diff_bdd.py`, `test_dashboard_bdd.py`, and `test_mouse_bdd.py`) drives the dashboard through both plain scripts and a real pseudo-terminal, with stand-ins for `docker` and `ssh`. The SDD cards measure it too. `tests/sdd/run_sdd_suite.sh` builds and runs them, and fails if a measurement doesn't match `tests/sdd/facts`.
+**Tests:** `tests/bdd/` (including `test_planning_bdd.py`, `test_diff_bdd.py`, `test_dashboard_bdd.py`, `test_menu_and_languages_bdd.py`, `test_configurations_and_macros_bdd.py`, `test_file_browser_and_plugins_bdd.py`, and `test_mouse_bdd.py`) drives the dashboard through both plain scripts and a real pseudo-terminal, with stand-ins for `docker` and `ssh`. The SDD cards measure it too. `tests/sdd/run_sdd_suite.sh` builds and runs them, and fails if a measurement doesn't match `tests/sdd/facts`.
 
 ---
 

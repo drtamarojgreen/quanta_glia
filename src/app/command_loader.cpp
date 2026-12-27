@@ -1,10 +1,9 @@
 #include "command_loader.h"
+#include "plugins.h"
 #include "../util/xml_parser.h"
 #include "../util/benchmark_utils.h"
-#include "../util/fs_utils.h"
 #include <sstream>
 #include <iostream>
-#include <filesystem>
 
 namespace glia::app {
 
@@ -42,28 +41,8 @@ std::vector<CommandMetadata> CommandLoader::loadFromXml(const std::string& path)
         }
     }
 
-    // Load from plugins directory
-    namespace fs = std::filesystem;
-    const fs::path pluginDir = fs::path(glia::util::gliaHome()) / "plugins";
-    std::error_code ec;
-    if (fs::is_directory(pluginDir, ec)) {
-        for (auto it = fs::directory_iterator(pluginDir, fs::directory_options::skip_permission_denied, ec);
-             !ec && it != fs::directory_iterator(); it.increment(ec)) {
-            if (it->path().extension() == ".xml") {
-                auto pRoot = glia::util::XmlParser::parse(it->path().string());
-                if (!pRoot || pRoot->name != "glia_rules") continue;
-                for (const auto& child : pRoot->children) {
-                    if (child->name == "command") {
-                        CommandMetadata meta;
-                        meta.name = child->getAttribute("name");
-                        meta.description = child->getAttribute("description");
-                        meta.type = child->getAttribute("type");
-                        meta.target = child->getAttribute("target");
-                        commands.push_back(meta);
-                    }
-                }
-            }
-        }
+    for (const auto& plugin : plugins::installed()) {
+        commands.insert(commands.end(), plugin.commands.begin(), plugin.commands.end());
     }
 
     return commands;

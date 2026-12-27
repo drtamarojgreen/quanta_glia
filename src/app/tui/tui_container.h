@@ -16,6 +16,11 @@ namespace glia::app {
 // The directory git would clone the URL into, or "" if it isn't a plain directory name.
 std::string repositoryDirectory(const std::string& url);
 
+// A value as it is written in a configuration file, and read from one.
+std::string yamlString(const std::string& value);
+// Returns false if a quote isn't closed.
+bool yamlUnquote(const std::string& text, std::string& value);
+
 // Edits a repository inside a running Docker container, from the host. The fields and
 // buttons are drawn in the left panel, and the progress of each action in the right one.
 class ContainerWorkspace {
@@ -57,6 +62,10 @@ public:
     bool isSaved(const FieldInfo& field) const;
     // Puts back the value from the configuration file, if it has one.
     void revert(const FieldInfo& field);
+    // For the File menu: takes the fields as saved, or empties them and forgets what was saved.
+    void adopt(const Fields& values);
+    void forget();
+    bool hasUnsavedFields() const;
 
     struct Editing {
         std::string key;
@@ -82,6 +91,10 @@ public:
 
     // Reads a text file in the container. Returns what went wrong, or "".
     std::string readFile(const std::string& path, std::string& content) const;
+    // Lists a folder in the container, relative to home, for the file browser. found says
+    // whether each is a folder. Returns what went wrong, or "".
+    std::string listFolder(const std::string& folder, size_t most, std::string& home, std::string& here,
+                           std::vector<std::pair<bool, std::string>>& found) const;
 
     struct Change {
         char status;  // A, M, D or T, as git shows it
@@ -111,7 +124,7 @@ public:
     void render(std::ostream& out, int width, int visibleRows, const Style& style, const Editing* editing = nullptr) const;
 
 private:
-    enum class Status { Heading, Info, Running, Ok, Failed };
+    enum class Status { Heading, Info, Output, Running, Ok, Failed };
     struct Entry {
         Status status;
         std::string text;

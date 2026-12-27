@@ -1,9 +1,23 @@
 #include "cli.h"
+#include "../util/unicode.h"
 #include <iomanip>
 #include <iostream>
 #include <algorithm>
 
 namespace glia::cli {
+
+namespace {
+// Pads by the columns that the text takes up, which aren't its bytes.
+void printCell(const std::string& text, size_t width) {
+    std::string cell = text;
+    if (static_cast<size_t>(glia::util::textWidth(cell)) > width) {
+        const int room = width > 0 ? static_cast<int>(width) - 1 : 0;
+        cell = cell.substr(0, glia::util::byteAtColumn(cell, room)) + ".";
+    }
+    const size_t used = static_cast<size_t>(glia::util::textWidth(cell));
+    std::cout << cell << std::string(width + 2 > used ? width + 2 - used : 0, ' ');
+}
+}
 
 void Terminal::color(const std::string& code) { std::cout << "\033[" << code << "m"; }
 void Terminal::reset() { std::cout << "\033[0m"; }
@@ -19,19 +33,18 @@ void Terminal::printTable(const std::vector<std::string>& headers, const std::ve
     }
 
     std::vector<size_t> widths;
-    for (const auto& h : headers) widths.push_back(h.size());
+    for (const auto& h : headers) widths.push_back(static_cast<size_t>(glia::util::textWidth(h)));
     int rendered = 0;
     for (const auto& row : sortedRows) {
         if (rendered++ >= maxRows) break;
         for (size_t i = 0; i < row.size(); ++i) {
-            if (i < widths.size()) widths[i] = std::max(widths[i], row[i].size());
+            if (i < widths.size()) widths[i] = std::max(widths[i], static_cast<size_t>(glia::util::textWidth(row[i])));
         }
     }
 
+    std::cout << std::left;  // for what is printed with setw after a table, as before
     for (size_t i = 0; i < headers.size(); ++i) {
-        std::string h = headers[i];
-        if (h.length() > widths[i]) h = h.substr(0, widths[i]-1) + ".";
-        std::cout << std::left << std::setw(widths[i] + 2) << h;
+        printCell(headers[i], widths[i]);
     }
     std::cout << "\n";
     for (auto w : widths) std::cout << std::string(w + 1, '-') << " ";
@@ -40,9 +53,7 @@ void Terminal::printTable(const std::vector<std::string>& headers, const std::ve
     for (const auto& row : sortedRows) {
         if (rendered++ >= maxRows) break;
         for (size_t i = 0; i < row.size(); ++i) {
-            std::string cell = (i < row.size()) ? row[i] : "";
-            if (cell.length() > widths[i]) cell = cell.substr(0, widths[i]-1) + ".";
-            std::cout << std::left << std::setw(widths[i] + 2) << cell;
+            if (i < widths.size()) printCell(row[i], widths[i]);
         }
         std::cout << "\n";
     }
