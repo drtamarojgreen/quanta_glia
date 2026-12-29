@@ -67,6 +67,12 @@ struct WorkflowConfig {
     static WorkflowConfig resolve(const CommandMetadata* meta = nullptr);
     // Copy with {repo}, {commit}, {branch} and {path} substituted in the task template.
     WorkflowConfig forRepo(const RepoTarget& target) const;
+    // The "stage" and "task" lines that loadFromStream reads back.
+    std::string serialize() const;
+    // Why the stages and tasks can't be saved, or "" if they can.
+    std::string problem() const;
+    // A stage name or alias: one word of lower-case letters, digits, - and _.
+    static bool validStageName(const std::string& name);
 };
 
 // ------------------------------------------------------------- document ---
@@ -139,6 +145,13 @@ struct RepoTemplates {
     static std::vector<std::string> names();
     static bool isBuiltin(const std::string& name);
     static bool load(const std::string& name, WorkflowConfig& out, std::string& error);
+    static bool validName(const std::string& name);
+    // <templateDir>/<name>.conf, which replaces a built-in template of the same name.
+    static std::string filePath(const std::string& name);
+    static bool hasFile(const std::string& name);
+    static bool save(const std::string& name, const WorkflowConfig& cfg, std::string& error);
+    // Removes the file: a built-in template is as it was again, and a custom one is gone.
+    static bool removeFile(const std::string& name, std::string& error);
     // Templates with an existing task list for the repository.
     static std::vector<std::string> listsFor(const std::string& repo);
 };

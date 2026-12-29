@@ -1,6 +1,7 @@
 #include "status_cmd.h"
 #include "glia_score_cmds.h"
 #include "glia_workspace_cmds.h"
+#include "glia_update_cmd.h"
 #include "../cli/cli.h"
 #include "../util/translator.h"
 #include "../util/i18n.h"
@@ -58,6 +59,10 @@ std::string viewLabel(TuiView view, bool abbreviated) {
         case TuiView::Benchmarks: return "Benchmarks";
         case TuiView::Container: return "Container";
         case TuiView::Planning: return "Plan";
+        case TuiView::Taskbox: return "Taskbox";
+        case TuiView::Workflows: return "Workflows";
+        case TuiView::Sips: return "Sips";
+        case TuiView::VisionLint: return "VisionLint";
     }
     return "";
 }
@@ -77,6 +82,10 @@ const std::vector<Feature>& features() {
     static const std::vector<Feature> list = {
         {"1", "Dashboard", "System status, and every command to run.", TuiView::Dashboard},
         {"0", "Plan", "Shared live editor for concurrent human and agent planning.", TuiView::Planning},
+        {"J", "Taskbox", "Tasks with time frames, and their timeline.", TuiView::Taskbox},
+        {"Z", "Workflows", "Select and edit the workflow templates.", TuiView::Workflows},
+        {"$", "Sips", "The completed sips in sorrel_checkouts.md, from sorrel.", TuiView::Sips},
+        {"@", "VisionLint", "Lint a build or test log with visionlint.", TuiView::VisionLint},
         {"2", "Workspace", "Branch and changes of each repository in workspace/.", TuiView::Workspace},
         {"3", "Notifications", "What happened in this session.", TuiView::Notifications},
         {"4", "Audit Trail", "Everything entered in this session, with times.", TuiView::AuditTrail},
@@ -104,7 +113,7 @@ struct MenuGroup {
     const char* keys;
 };
 constexpr MenuGroup kMenuGroups[] = {
-    {mark("Work"), "102C9"},
+    {mark("Work"), "10JZ2C9$@"},
     {mark("Monitor"), "A!348*"},
     {mark("Reference"), "567HP"},
     {mark("Session"), "SITLQ"},
@@ -160,7 +169,12 @@ const std::vector<std::vector<std::string>>& keyRows() {
         {"Up/Down/PgUp/PgDn", "Scroll", "Move through a page that doesn't fit"},
         {"Esc", "Cancel", "Leave a prompt or field as it was, or clear what is typed"},
         {"1-9", "Switch View", "Navigate between TUI dashboards"},
-        {"0", "Plan", "Shared real-time human + agent planning editor (i, w, r, a, f, c:human/agent/both)"},
+        {"0", "Plan", "Shared real-time human + agent planning editor (i, w, r, a, f, c:human/agent/both). Drag or Shift+arrows select; right-click or t adds to the Taskbox"},
+        {"J", "Taskbox", "Tasks with time frames and a timeline. Drag a bar's ends to change them, or use [ ] < > { }"},
+        {"Z", "Workflows", "Pick a workflow template and change its stages and tasks"},
+        {"$", "Sips", "The completed sips in sorrel_checkouts.md"},
+        {"@", "VisionLint", "Lint a build or test log, and show the results"},
+        {"U", "Update Local", "In Workspace: mirror a source directory into a local repository, then commit"},
         {"S A ! *", "More Views", "Settings, Analytics, Alerts, Benchmarks"},
         {"C", "Container", "Edit a repository inside a Docker container"},
         {"< > [ ] R f", "Diff", "In Diff: enter files, switch Host/Container, reload, show only changes"},
@@ -516,6 +530,10 @@ Panel StatusCommand::viewPanel(TuiView view, double health, const DiffViewer::Ed
         case TuiView::Dashboard:
         case TuiView::Container:
         case TuiView::Planning:
+        case TuiView::Taskbox:
+        case TuiView::Workflows:
+        case TuiView::Sips:
+        case TuiView::VisionLint:
             break;
     }
     static const std::vector<std::string> tasks = {
@@ -890,6 +908,11 @@ void StatusCommand::renderStatusBar(TuiMode mode, double health, long long laten
               << (health < 0 ? std::string("n/a") : std::to_string(static_cast<int>(health * 100 + 0.5)) + "%") << " | Lat: " << latency_ms << "ms | Rnd: " << std::fixed << std::setprecision(2) << render_ms << "ms | CPU: " << std::fixed << std::setprecision(1) << cpu << "s | Mem: " << mem << "KB | Actions: " << m_context.auditTrail.size() << " | Bmk: " << m_context.bookmarks.size() << " | Theme: " << m_themes->currentName();
     Terminal::reset();
     std::cout << "\n";
+    // As in a terminal's status bar, the latest notification is seen on every page.
+    if (m_notifications && !m_notifications->history().empty()) {
+        const Toast& latest = m_notifications->history().back();
+        std::cout << " Latest: [" << latest.severity << "] " << printable(latest.message) << "\n";
+    }
 }
 
 void StatusCommand::renderNotifications() {
@@ -998,6 +1021,10 @@ void StatusCommand::renderWorkspaceView() {
             wsCmd->execute(targetArgs);
         } else {
             std::cout << "Workspace status command not registered.\n";
+        }
+        if (m_registry->getCommand(UpdateLocalCommand::kName)) {
+            std::cout << "\n " << link(UpdateLocalCommand::kName, "Mirror a source directory into a local repository.",
+                                       "[U] Update Local") << "\n";
         }
     }
 }
@@ -1190,8 +1217,10 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
         f.summary = sb.str();
         f.status = "\n" + f.summary + "\n";
         f.help = editing
-                     ? tr("Editing live: type text, Enter splits, arrows move, Ctrl+S saves, Ctrl+Z/Y undo/redo, Esc stops editing.")
-                     : tr("Planning: i edits live, Ctrl+S/w saves, r syncs agent edits, a toggles live sync, f opens file, q returns.");
+                     ? tr("Editing live: type text, Enter splits, arrows move, Shift+arrows or dragging select, right-click adds to the Taskbox, Esc stops editing.")
+                     : tr("Planning: i edits live, drag to select and right-click to add to the Taskbox, w saves, r syncs, f opens file, q returns.");
+        f.draggable = {"line:"};
+        f.contextual = {"line:", "*"};
         return f;
     };
 
@@ -1207,6 +1236,7 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
             updated = true;
         }
         if (sync.presenceChanged) updated = true;
+        if (notifyOverdue()) updated = true;
         return updated;
     };
 
@@ -1260,6 +1290,70 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
         return true;
     };
 
+    // Selects from where a drag started to where it is. False if it isn't over the plan.
+    auto selectDragged = [&](const DragInput& drag) {
+        int fromRow = 0, fromCol = 0, toRow = 0, toCol = 0;
+        if (!startsWith(drag.from, "line:") || !startsWith(drag.to, "line:")) return false;
+        if (!parseLineTarget(drag.from.substr(5), drag.fromOffset, fromRow, fromCol)) return false;
+        if (!parseLineTarget(drag.to.substr(5), drag.toOffset, toRow, toCol)) return false;
+        m_planning->setSelection(fromRow, fromCol, toRow, toCol);
+        return true;
+    };
+    // The lines that a right-click or t is for: the selection, or else the line at the cursor.
+    auto chosenLines = [&](std::string& source) {
+        const std::string file = m_planning->filePath().filename().string();
+        if (m_planning->hasSelection()) {
+            const auto range = m_planning->selectionRange();
+            // A selection that ends at the start of a line doesn't take that line.
+            const int last = range.lastCol == 0 && range.lastRow > range.firstRow ? range.lastRow - 1 : range.lastRow;
+            source = file + " L" + std::to_string(range.firstRow + 1) + (last > range.firstRow ? "-" + std::to_string(last + 1) : "");
+            return m_planning->selectedLines();
+        }
+        const int row = m_planning->cursorRow();
+        source = file + " L" + std::to_string(row + 1);
+        return std::vector<std::string>{m_planning->lines()[static_cast<size_t>(row)]};
+    };
+    auto openContextMenu = [&](const ContextInput& context) {
+        int row = 0, col = 0;
+        const bool onLine = startsWith(context.input, "line:") && parseLineTarget(context.input.substr(5), context.offset, row, col);
+        if (onLine) {
+            const auto range = m_planning->selectionRange();
+            const bool inside = m_planning->hasSelection() && row >= range.firstRow && row <= range.lastRow;
+            // Outside the selection, it is for the line that was clicked.
+            if (!inside) {
+                m_planning->clearSelection();
+                m_planning->setCursor(row, 0);
+            }
+        }
+        std::string source;
+        const auto lines = chosenLines(source);
+        offerToTaskbox(lines, source);
+    };
+    // task:N or task:N-M adds lines as one task, and tasks:N-M as one task for each line.
+    auto addLines = [&](const std::string& spec, bool each) {
+        const size_t dash = spec.find('-');
+        int first = 0, last = 0;
+        const bool read = parsePositive(spec.substr(0, dash), first) &&
+                          (dash == std::string::npos ? (last = first, true) : parsePositive(spec.substr(dash + 1), last));
+        const int count = static_cast<int>(m_planning->lines().size());
+        if (!read || last < first || last > count) {
+            m_notifications->add("Lines out of range: " + printable(spec) + " (the plan has " + std::to_string(count) + ")", "WARNING");
+            return;
+        }
+        std::vector<std::string> texts;
+        for (int row = first - 1; row < last; ++row) {
+            const std::string text = Taskbox::taskText(m_planning->lines()[static_cast<size_t>(row)]);
+            if (!text.empty()) texts.push_back(text);
+        }
+        if (!each && !texts.empty()) {
+            std::string joined;
+            for (const auto& text : texts) joined += (joined.empty() ? "" : " ") + text;
+            texts = {joined};
+        }
+        const std::string file = m_planning->filePath().filename().string();
+        addToTaskbox(texts, file + " L" + std::to_string(first) + (last > first ? "-" + std::to_string(last) : ""));
+    };
+
     std::string leaveFor;
     std::string next;
 
@@ -1274,6 +1368,29 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
             tr("Editing live: type text, Enter splits, arrows move, Ctrl+S saves, Ctrl+Z/Y undo/redo, Esc leaves edit mode."),
             buildFrame,
             [&](const Screen::DocKey& dk) {
+                // Typing replaces the selection, and moving without Shift leaves it.
+                switch (dk.kind) {
+                    case Screen::DocKeyKind::Text:
+                    case Screen::DocKeyKind::Enter:
+                    case Screen::DocKeyKind::Backspace:
+                    case Screen::DocKeyKind::Delete:
+                        if (m_planning->deleteSelection()) {
+                            lastEditMs = PlanningEditor::nowEpochMs();
+                            if (dk.kind == Screen::DocKeyKind::Backspace || dk.kind == Screen::DocKeyKind::Delete) return true;
+                        }
+                        break;
+                    case Screen::DocKeyKind::Left:
+                    case Screen::DocKeyKind::Right:
+                    case Screen::DocKeyKind::Up:
+                    case Screen::DocKeyKind::Down:
+                    case Screen::DocKeyKind::Home:
+                    case Screen::DocKeyKind::EndOfLine:
+                    case Screen::DocKeyKind::PageUp:
+                    case Screen::DocKeyKind::PageDown:
+                        m_planning->clearSelection();
+                        break;
+                    default: break;
+                }
                 switch (dk.kind) {
                     case Screen::DocKeyKind::Text:
                         m_planning->insertText(dk.text);
@@ -1292,6 +1409,20 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
                         m_planning->deleteChar();
                         lastEditMs = PlanningEditor::nowEpochMs();
                         break;
+                    case Screen::DocKeyKind::SelectLeft: m_planning->extendSelection(0, -1); break;
+                    case Screen::DocKeyKind::SelectRight: m_planning->extendSelection(0, 1); break;
+                    case Screen::DocKeyKind::SelectUp: m_planning->extendSelection(-1, 0); break;
+                    case Screen::DocKeyKind::SelectDown: m_planning->extendSelection(1, 0); break;
+                    case Screen::DocKeyKind::SelectHome: m_planning->extendSelectionHome(); break;
+                    case Screen::DocKeyKind::SelectEnd: m_planning->extendSelectionEnd(); break;
+                    case Screen::DocKeyKind::Drag:
+                        if (selectDragged(dk.drag)) m_planning->publishHumanPresence("editing");
+                        break;
+                    case Screen::DocKeyKind::Context: {
+                        ContextInput context{dk.clickedInput, dk.clickedOffset};
+                        openContextMenu(context);
+                        break;
+                    }
                     case Screen::DocKeyKind::Left: m_planning->moveCursor(0, -1); break;
                     case Screen::DocKeyKind::Right: m_planning->moveCursor(0, 1); break;
                     case Screen::DocKeyKind::Up:
@@ -1337,6 +1468,7 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
                             int targetRow = 0;
                             int targetCol = 0;
                             if (parseLineTarget(dk.clickedInput.substr(5), dk.clickedOffset, targetRow, targetCol)) {
+                                m_planning->clearSelection();
                                 m_planning->setCursor(targetRow, targetCol);
                                 m_planning->publishHumanPresence("editing");
                             }
@@ -1393,13 +1525,33 @@ std::string StatusCommand::runPlanningPanel(double health, long long latency_ms)
             if (m_screen->interactive) {
                 enterEditMode();
             } else {
-                m_notifications->add("Plain mode commands: set:N:TEXT, ins:N:TEXT, add:TEXT, del:N, w, r, a, file:PATH", "INFO");
+                m_notifications->add("Plain mode commands: set:N:TEXT, ins:N:TEXT, add:TEXT, del:N, task:N-M, tasks:N-M, w, r, a, file:PATH", "INFO");
             }
+        } else if (const auto drag = parseDrag(key)) {
+            if (selectDragged(*drag)) m_planning->publishHumanPresence("viewing");
+        } else if (const auto context = parseContext(key)) {
+            if (m_screen->interactive) openContextMenu(*context);
+        } else if (key == "t" || key == "T") {
+            std::string source;
+            const auto lines = chosenLines(source);
+            std::vector<std::string> texts;
+            std::string joined;
+            for (const auto& line : lines) {
+                const std::string text = Taskbox::taskText(line);
+                if (!text.empty()) joined += (joined.empty() ? "" : " ") + text;
+            }
+            if (!joined.empty()) texts.push_back(joined);
+            addToTaskbox(texts, source);
+        } else if (startsWith(key, "task:")) {
+            addLines(key.substr(5), false);
+        } else if (startsWith(key, "tasks:")) {
+            addLines(key.substr(6), true);
         } else if (startsWith(key, "line:")) {
             int targetRow = 0;
             int targetCol = 0;
             const int clickOff = (m_screen->selection == Screen::Selection::Clicked) ? m_screen->clickedOffset : -1;
             if (parseLineTarget(key.substr(5), clickOff, targetRow, targetCol)) {
+                m_planning->clearSelection();
                 m_planning->setCursor(targetRow, targetCol);
                 m_planning->publishHumanPresence("viewing");
                 if (m_screen->interactive) enterEditMode();
@@ -1619,8 +1771,9 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
     }
 
     auto pollPendingHealth = [&]() {
-        if (!pendingHealth.valid()) return false;
-        if (pendingHealth.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) return false;
+        const bool late = notifyOverdue();
+        if (!pendingHealth.valid()) return late;
+        if (pendingHealth.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) return late;
         health = pendingHealth.get();
         recordHealth(health);
         return true;
@@ -1629,7 +1782,26 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
     std::string pending;  // a feature picked in the navigation bar of another page
     std::deque<std::string> replayQueue;
 
+    auto startUpdateLocal = [&] {
+        const auto page = [&] {
+            Frame frame;
+            if (m_screen->interactive) {
+                frame = terminalFrame(view, mode, health);
+                frame.panel = viewPanel(view, health);
+            }
+            return frame;
+        };
+        if (!updateLocal(page, pending)) return;
+        health = calculateHealth();
+        recordHealth(health);
+    };
+
     auto runCommand = [&](const std::string& name, const std::string& label) {
+        // It has questions and dialogs of its own.
+        if (name == UpdateLocalCommand::kName) {
+            startUpdateLocal();
+            return;
+        }
         bool dryRun = false;
         bool run = false;
         const long long usualMs = glia::trigger::TriggerEngine::averageDurationMs(name);
@@ -1842,6 +2014,7 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
             replayQueue.pop_front();
         }
         if (input.empty()) {
+            notifyOverdue();
             static int tipIdx = 0;
             const int tip = tipIdx++;
             if (m_screen->interactive && view == TuiView::Workspace) inspectWorkspace();
@@ -2026,6 +2199,16 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
             pending = runContainerWorkspace(health, lastLatency);
         } else if (input == "0") {
             pending = runPlanningPanel(health, lastLatency);
+        } else if (input == "J" || input == "j") {
+            pending = runTaskboxPanel(health, lastLatency);
+        } else if (input == "Z" || input == "z") {
+            pending = runWorkflowsPanel(health, lastLatency);
+        } else if (input == "$") {
+            pending = runSipsPanel(health, lastLatency);
+        } else if (input == "@") {
+            pending = runVisionLintPanel(health, lastLatency);
+        } else if ((view == TuiView::Workspace && action == "U") || input == UpdateLocalCommand::kName) {
+            startUpdateLocal();
         } else if (input == "N" || input == "n") {
             const auto page = [&] {
                 Frame frame;
@@ -2173,7 +2356,7 @@ glia::core::CommandResult StatusCommand::execute(const std::vector<std::string>&
         } else if (startsWith(input, kBmkPrefix)) {
             try {
                 const int target = std::stoi(input.substr(kBmkPrefix.size()));
-                if (target >= 0 && target <= static_cast<int>(TuiView::Planning)) {
+                if (target >= 0 && target <= static_cast<int>(TuiView::VisionLint)) {
                     goTo(static_cast<TuiView>(target));
                     m_notifications->add("Opened bookmark", "INFO");
                 }

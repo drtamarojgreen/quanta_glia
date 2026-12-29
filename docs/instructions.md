@@ -227,6 +227,42 @@ These act on the git repositories in `workspace/`.
 | `glia workspace-status` | Show each repository's branch, sync status and whether it has changes |
 | `glia workspace-sync` | Run `git fetch --all` and `git pull --rebase` in each repository. Exits 5 if any fail |
 | `glia workspace-mesh` | Write `graph.csv` with the header and entry set in [`rules.xml`](#rules) |
+| `glia update-local [SOURCE LOCAL] [--dry-run] [--yes\|-y] [--remove-many] [--message TEXT]` | [Update a local repository](#update-local) from a source directory. Without directories it asks for them |
+
+### Update Local
+
+`glia update-local SOURCE LOCAL`, or **Update Local** (`U`) on the dashboard's Workspace, makes the tracked files of `LOCAL` those of `SOURCE`, and then asks whether to commit.
+
+- `SOURCE` is any directory. It needn't be a git repository, and if it is one only its files and ignore rules count.
+- `LOCAL` is a git repository, given by its top directory, usually with a remote and an upstream.
+
+It shows the changes and asks before it writes them. `--dry-run` only shows them, and `--yes` answers both questions with yes. Options go after the directories. It needs git 2.25 or later.
+
+| Mark | What happens |
+|------|--------------|
+| `A` | The source has a file that the local repository doesn't: it is added |
+| `M` | The file differs: the source's replaces it. Nothing is merged, so committed local changes to it are replaced as well |
+| `D` | The local repository tracks a file that the source doesn't have: it is removed |
+| `=` | An earlier update wrote it and it wasn't committed: it is offered for the commit |
+| `!` | Left, and to be looked at: it has uncommitted local changes, or something is in the way |
+| `-` | Left out on purpose: see below |
+
+What is left out:
+
+- **Ignored files.** What the source's `.gitignore` files match isn't copied, and isn't removed from the local repository either. The local repository's `.git/info/exclude` and git's global excludes count too. For each `.gitignore` that the source lacks, the local one's rules hold.
+- **Compiled files** that the local repository doesn't track, even if nothing ignores them: what `glia remove-binaries` would detect. Images and other data are copied.
+- **Repositories inside** either directory, and submodules.
+- **Dotfiles**, from removal, if the source has none at all, as it was then copied without them.
+
+What protects the local repository:
+
+- Untracked files are never removed, and uncommitted changes are never written over.
+- A source without files is refused. An update that removes over half of the tracked files asks again, and with `--yes` needs `--remove-many`.
+- If the source has lost every executable bit, or has it on every file, the local modes are kept.
+- The changes are written all together or not at all. The commit has those files only, so anything else that was staged stays staged.
+- Nothing is fetched or pushed, and the source is never written to. The preview says if the branch was behind its upstream at the last fetch: pull first then, as the push would be refused. Pull before the source is copied, too, or the update takes out what was pulled since, as the source doesn't have it.
+
+Exit codes: 5 if files marked `!` were left, 1 for a usage problem.
 
 ## Code audits
 
@@ -255,7 +291,7 @@ Locations come from `config.yaml`.
 | `glia annotate` | Generate semantic tags for each knowledge base entry |
 | `glia report` | Show analytics for each entry and write `repository_data.csv` |
 | `glia audit ["query"]` | Search the audit ledger |
-| `glia prune [--dry-run]` | Score each entry that isn't a dependency, and archive it to `repo_archive/` if it's a year or more old. `--dry-run` reports the decisions and changes nothing |
+| `glia prune [--dry-run]` | Score each entry that isn't a dependency, and archive it to `repo_archive/` once it is `pruning.age_threshold_days` old in `config.yaml`: 10 years (3653 days) in this repository, and a year where that isn't set. Its age is the date of its most recently changed file, leaving out `.git` and links, or the directory's own date if it has no file. An invalid limit, or a `config.yaml` that can't be read, prunes nothing. A dependency is a name that another entry's manifest has exactly. An entry with `critical` or `protected` in its name is never archived. A name that the archive has already is left and reported, and the exit code is 5. Any other option or argument, such as a mistyped `--dryrun`, is refused and prunes nothing. `--dry-run` reports the decisions and changes nothing |
 | `glia genome QUERY` | Write the mock payload from [`rules.xml`](#rules) to `cache/genome_QUERY.json`. It doesn't call a real API |
 
 ## System
@@ -263,6 +299,7 @@ Locations come from `config.yaml`.
 | Command | What it does |
 |---------|--------------|
 | `glia status` | Open the [interactive dashboard](#dashboard). With any extra argument, print a short status table instead |
+| `glia --version` | Print the version and exit. It needs no rules and writes nothing. Also `sorrel --version`. As the first argument only |
 | `glia --help` | Show usage, every command, and the dashboard's keys and features (also `-h`, `help`) |
 | `glia COMMAND --help` | Show a command's arguments, without running it (also `glia help COMMAND`) |
 | `glia about` | Print the application name and version |
@@ -304,6 +341,9 @@ The keys below also work: type one and press `Enter`. To select text with the mo
 | `B` `E` | Bookmark the view (`bmk:<id>` / `unbmk:<id>` in Palette), or export the session to a file |
 | `x` `g` `G` `+` `-` `D` | Acknowledge alert on Alerts (`x`), jump to top/bottom (`g`/`G`), resize the pane (`+`/`-`), toggle dense mode (`D`), which drops the panels' shadows for a row more in each |
 | `C` | Open the [container workspace](#container-workspace) |
+| `$` | Sips: the completed sips, from `sorrel sips`. Then `r` reloads, `f` or `file:PATH` picks a ledger, `j` `k` or `sip:N` select, `v` shows all of one, `q` goes back |
+| `@` | VisionLint: then `l` or `log:PATH` picks and lints a log, `r` lints again, `d` or `src:PATH` picks the source, `x` tries fixes after asking, `q` goes back |
+| `U` | On the Workspace: [Update Local](#update-local). `update-local` starts it from any page |
 | `V` | Vim mode: `j`/`k` scroll, `g`/`G` top/bottom, `1`-`5` switch views, `:` opens the palette, `i` or `q` leaves |
 | `L` | Lock the session with an in-memory PIN prompted on first lock (never saved to disk) |
 | `N` `H` `m` `M` | Notifications, cheat sheet, record macro (`m`), replay recorded macro (`M`). In a terminal these are the [Macro menu](#macro-menu)'s Record and Play |
@@ -496,11 +536,11 @@ Build these with `make`.
 
 | Binary | Usage |
 |--------|-------|
-| `sorrel` | Same usage as `glia`, with a smaller set of commands: `about`, `init`, `capabilities`, `harvest`, `prune`, `report`, `status`, `annotate`, `audit`, `config`, `workflow`, `taskbox`, `review`, `clean`, `plan` |
-| `visionlint` | `./visionlint <log-file\|-> <source-dir>`. Use `-` to read the log from stdin |
+| `sorrel` | Same usage as `glia`, with a smaller set of commands: `about`, `init`, `capabilities`, `harvest`, `prune`, `report`, `status`, `annotate`, `audit`, `config`, `workflow`, `taskbox`, `review`, `clean`, `plan`, `update-local`, `sip`, `sips`. `sorrel sip` runs the [timed sip procedure](../tests/sdd/SPECIFICATION.md#6-the-timed-sip-procedure): `start`, `test`, `done` and `stop`, with time and failure limits. `sorrel sips [FILE\|DIRECTORY] [--porcelain]` lists the completed sips of `sorrel_checkouts.md`, by default this repository's, and writes nothing |
+| `visionlint` | `./visionlint <log-file\|-> <source-dir>` tries alternatives in copies of the source, running `make` in each. `./visionlint --report <log-file\|->` only prints what the log holds. Use `-` to read the log from stdin. `config.yaml`, `resolutions.yaml`, `alternative_types.yaml` and `extraction_patterns.yaml` are read from the current directory where they exist. Without them it renames the name that a finding quotes, and inserts a debug line before it |
 | `VisionLintTest` | Run the VisionLint tests |
-| `sorrel_test` | Run the SDD cards and check their measurements against `tests/sdd/facts`. Exits 1 if a fact doesn't hold or nothing measures it, and lists them. Run it from the root of the repository with `./sorrel_test < /dev/null`, because one card waits for input otherwise. `sorrel_test CARD` checks one card. `tests/sdd/run_sdd_suite.sh` builds it first |
-| `test_workflow`, `test_core_modules`, `test_qtl`, `test_rules`, `test_tui_core`, `test_tui_utils` | Run the matching unit tests |
+| `sorrel_test` | Run the SDD cards and check their measurements against `tests/sdd/facts`. Exits 1 if a fact doesn't hold or nothing measures it, and lists them. Run it from the root of the repository. The cards run on a temporary copy, so the checkout and `~/.glia` aren't written to. `sorrel_test CARD` checks one card: `enhancements`, `glia_audit`, `qtl` or `workflow_commands`, or one part of a card, such as `dynamic_command` or `config_serialization`, which checks only the facts that the part measures. A `<bypass card="NAME">` in `data/bypass.xml` skips a card or a part. `tests/sdd/run_sdd_suite.sh` builds it first |
+| `test_workflow`, `test_core_modules`, `test_qtl`, `test_rules`, `test_tui_core`, `test_tui_utils`, `test_remove_binaries` | Run the matching unit tests |
 
 ## Scripts
 
@@ -508,9 +548,9 @@ Build these with `make`.
 
 | Command | What it does |
 |---------|--------------|
-| `curl -fsSL https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.sh \| sh` | Install `glia` and `rules.xml` from any directory on Linux/macOS/WSL (clones automatically if run outside a checkout) |
+| `curl -fsSL https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.sh \| sh` | Install `glia`, `sorrel`, `visionlint` and `rules.xml` from any directory on Linux/macOS/WSL (clones automatically if run outside a checkout) |
 | `irm https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.ps1 \| iex` | Same for Windows PowerShell |
-| `sh install.sh` (or `sh scripts/install.sh`) | Build `glia`, install `rules.xml`, install to `~/.local/bin` and configure `PATH` (supports `--bin-dir`, `--prefix`, `--source`, `--repo`, `--ref`, `--with-tests`, `--no-path`, `--uninstall`) |
+| `sh install.sh` (or `sh scripts/install.sh`) | Build `glia`, `sorrel` and `visionlint`, install `rules.xml`, install the three to `~/.local/bin` and configure `PATH` (supports `--bin-dir`, `--prefix`, `--source`, `--repo`, `--ref`, `--with-tests`, `--no-path`, `--uninstall`) |
 | `powershell -ExecutionPolicy Bypass -File install.ps1` | Same for Windows. `scripts\install.bat` and `scripts/install.ps1` launch it |
 | `bash scripts/bootstrap.sh --repo URL [--commit SHA] [--template NAME] [--repo URL ...]` | Run `glia workflow --repo` for each repository. See below |
 
@@ -556,6 +596,8 @@ docker run quanta_glia python3 scripts/quanta_glia.py workspace/one
 | `bash scripts/test_integration.sh` | Run a self-contained integration test of `quanta_glia.py` |
 | `bash scripts/test_workspace.sh` | Run the tests of every git repository in `workspace/`, using `test.sh`, pytest or `make test` |
 | `bash tests/bdd/test_workflow_commands.sh` | Build `glia` with CMake and run its BDD scenarios. Requires pytest. Set `GLIA_BIN` to skip the build, `SORREL_BIN` to include the `sorrel` scenarios, and `SDD_BIN` to include those of `sorrel_test`. They need no Docker or network |
+| `python3 -m unittest discover tests/e2e/` | Run the Python end-to-end tests. The C++ unit tests are in `tests/unit/`, and each is a make target |
+| `make sorrel_cards && ./build/sorrel_cards/card_runner validation.fact` | Build and run the SORREL card runner ([specification](../tests/sdd/SPECIFICATION.md)) |
 | `bash tests/sdd/run_sdd_suite.sh` | Build `sorrel_test` with CMake, run every SDD card, and fail if a measurement doesn't match `tests/sdd/facts` |
 
 ### Python tools
@@ -568,7 +610,7 @@ docker run quanta_glia python3 scripts/quanta_glia.py workspace/one
 | `python3 scripts/document_update_reporter.py` | Generate a report of document updates |
 | `python3 scripts/quanta_ethos.py "action"` | Validate an action against the ethics rules |
 | `python3 scripts/agentic.py --mode polling\|doc-create\|doc-repurpose` | Run the agentic tool. Run with `--help` for its other options |
-| `python3 scripts/pruner.py [--dry-run] [--config FILE] [--strategy conservative\|aggressive] [--verbose]` | Prune the knowledge base. `--dry-run` shows what would happen without changing anything |
+| `python3 scripts/pruner.py [--dry-run] [--config FILE] [--strategy conservative\|aggressive] [--verbose]` | Prune the knowledge base, by the `pruning` section of the configuration ([schema](phase_ii_implementation.md#4-configuration-configyaml)). Without its weights and thresholds every repository is kept. It takes the same `age_threshold_days`, and the same age from the dates of the files. A repository that another one's manifest names, or with `critical` or `protected` in its name, is never archived or removed, and an archived one is never overwritten. `--dry-run` shows what would happen without changing anything. Exits 1 if an action fails |
 
 ## Make targets
 
@@ -576,7 +618,7 @@ docker run quanta_glia python3 scripts/quanta_glia.py workspace/one
 |--------|------------------------|
 | `make` or `make all` | Build everything below |
 | `make install-rules` | Copy `data/rules.xml` to [`~/.glia/rules.xml`](#rules). Building `glia` does this too |
-| `make glia`, `make sorrel`, `make visionlint` | Build one binary |
+| `make glia`, `make sorrel`, `make visionlint` | Build one binary. `glia` builds the other two as well, as its panels run them |
 | `make test_workflow`, `make test_core_modules`, `make test_qtl`, `make test_rules`, `make test_tui_core`, `make test_tui_utils`, `make sorrel_test` | Build one test binary |
 | `make test` | Build `VisionLintTest` without running it |
 | `make run` | Build and run `VisionLintTest` |

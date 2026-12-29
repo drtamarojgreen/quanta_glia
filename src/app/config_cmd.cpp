@@ -27,6 +27,7 @@ glia::core::CommandResult ConfigCommand::execute(const std::vector<std::string>&
         {"state_path", config.statePath},
         {"max_repos", std::to_string(config.maxRepos)},
         {"log_level", config.logLevel},
+        {"age_threshold_days", config.ageThresholdValid ? std::to_string(config.ageThresholdDays) : "(invalid, so prune refuses)"},
         {"max_depth", std::to_string(config.maxDepth)},
         {"max_lines_per_file", std::to_string(config.maxLinesPerFile)},
         {"target_topics", join(config.targetTopics)},

@@ -22,8 +22,8 @@ void CreateReports::appendReport(const std::string& csvPath, const Alternative& 
         << "\"" << alt.name << "\"," 
         << alt.confidence << ","
         << alt.filename << "," 
-        << alt.startLine << "," 
-        << alt.endLine << "," 
+        << alt.startLine + 1 << "," // counted from 1, as in the log
+        << alt.endLine + 1 << "," 
         << (success ? "true" : "false") << "\n";
     out.close();
 }

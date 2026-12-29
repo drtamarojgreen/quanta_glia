@@ -95,6 +95,7 @@
   <command name="workspace-sync" description="Synchronize multi-repository development workspace" type="internal" target="WorkspaceSyncCommand">
     <param key="workspace_dir" value="workspace"/>
   </command>
+  <command name="update-local" description="Mirror a source directory into a local repository and commit it locally" type="internal" target="UpdateLocalCommand"/>
   <command name="workspace-mesh" description="Integrate cross-repository research graph tools" type="internal" target="WorkspaceMeshCommand">
     <param key="graph_file" value="graph.csv"/>
     <param key="graph_header" value="source,target,weight"/>

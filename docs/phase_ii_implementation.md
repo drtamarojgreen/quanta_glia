@@ -102,7 +102,7 @@ class PruneDecision:
 
 The testing strategy will be expanded to cover the new features:
 
--   **Unit Tests (`tests/unit/test_pruner.py`):**
+-   **Unit Tests (`tests/e2e/test_pruner.py`):**
     -   Test the `calculate_composite_score` function with various mock `RepoRecord` objects.
     -   Test the `make_pruning_decision` function to ensure it correctly applies the thresholds from the config.
     -   Test the handling of the `conservative` and `aggressive` strategies.

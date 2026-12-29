@@ -44,8 +44,21 @@ def left_panel(t, row):
 
 
 def value_under(t, label):
-    """The text in the left panel below a field's label."""
-    return left_panel(t, row_of(t, label) + 1)
+    """The text in the left panel below a field's label. A value too long for a row goes on to
+    the next, and then fills its row to the panel's edge, which depends on how long paths are."""
+    screen = t.screen()
+    row = row_of(t, label) + 1
+    value = ""
+    while row < len(screen):
+        side = re.search(r"^  :(.*?):(?=\s|$)", screen[row])
+        if not side:
+            break
+        value += side[1].strip()
+        full = len(side[1]) - len(side[1].rstrip()) <= 2 and len(side[1].strip()) > 0
+        if not full:
+            break
+        row += 1
+    return value
 
 
 def wait_value(t, label, value, timeout=8):

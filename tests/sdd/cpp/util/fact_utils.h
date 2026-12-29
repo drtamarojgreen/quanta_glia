@@ -24,6 +24,7 @@ struct Fact {
     std::string comparison;  // =, !=, >, >=, < or <=
     std::string value;
     std::string file;
+    std::string line;  // of a malformed fact, to say which it is
 };
 
 // Numbers are compared as numbers, and everything else as text.
@@ -91,7 +92,7 @@ public:
         bool hasResult = false;
         auto recordMalformedSituation = [&] {
             if (hasSituation && (!hasIs || !hasNeeds || !hasResult)) {
-                facts.push_back({"", "", "", filepath});
+                facts.push_back({"", "", "", filepath, "a Situation without Is:, Needs: or a Results line"});
             }
         };
         for (std::string line; std::getline(file, line);) {
@@ -108,7 +109,7 @@ public:
             if (line.find("Needs:") == 0) { hasNeeds = line.size() > 6; continue; }
             if (line.find("Is ") == 0 || line.find("Needs ") == 0) continue;
             if (line.find("Results ") != 0 || !hasSituation) {
-                facts.push_back({"", "", "", filepath});
+                facts.push_back({"", "", "", filepath, line});
                 continue;
             }
             const std::string result = trim(line.substr(std::string("Results ").size()));
@@ -126,7 +127,7 @@ public:
             const std::string key = comparison == std::string::npos ? "" : trim(result.substr(0, comparison));
             const std::string value = comparison == std::string::npos ? "" : trim(result.substr(comparison + comparisonLength));
             if (key.empty() || value.empty() || comparisonValue.empty()) {
-                facts.push_back({"", "", "", filepath});
+                facts.push_back({"", "", "", filepath, line});
                 continue;
             }
             facts.push_back({key, comparisonValue, value, filepath});

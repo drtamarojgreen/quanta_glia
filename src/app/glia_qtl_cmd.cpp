@@ -6,8 +6,14 @@
 #include "command_loader.h"
 #include <iostream>
 #include <fstream>
+#include <algorithm>
+#include <atomic>
 #include <filesystem>
+#include <map>
 #include <regex>
+#include <sstream>
+#include <thread>
+#include <vector>
 #include <set>
 
 namespace fs = std::filesystem;
@@ -107,38 +113,114 @@ void QtlCommand::analyzeRepository(std::vector<QtlTask>& tasks) {
         {"as an AI language model|certainly, I can help", std::regex("as an AI language model|certainly, I can help", std::regex::icase)}
     };
 
-    std::set<std::string> invalidSymptoms;
-    glia::util::forEachSourceFile(root, globals.ignoredDirs, globals.extensions, true, [&](const fs::path& filePath) {
-        if (filePath.filename() == "qtl_output.txt") return;
-
-        std::ifstream file(filePath);
-        if (!file.is_open()) return;
-        std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-
-        for (auto& task : tasks) {
-            for (const auto& symptom : task.symptoms) {
-                if (symptomPatterns.count(symptom)) {
-                    auto found = glia::util::findViolations(symptom, content, symptomPatterns[symptom]);
-                    if (!found.empty()) {
-                        std::cout << "DEBUG: Found " << found.size() << " violations for symptom: " << symptom << " in " << filePath.filename() << std::endl;
-                        task.violationCount += static_cast<int>(found.size());
-                    }
-                } else {
-                    // Fallback for symptoms not in mapping - simple regex search
-                    try {
-                        std::regex fallbackRegex(symptom, std::regex::icase);
-                        if (std::regex_search(content, fallbackRegex)) {
-                             task.violationCount++;
-                        }
-                    } catch (const std::regex_error& e) {
-                        if (invalidSymptoms.insert(symptom).second) {
-                            std::cerr << "Skipping QTL symptom with an invalid pattern: " << symptom << "\n";
-                        }
-                    }
+    // Each symptom is made ready once, rather than for each file: a symptom with a pattern of
+    // its own, a phrase without regular expression syntax, which is looked for as text in either
+    // case, or a regular expression in either case. Most symptoms are phrases, and finding one
+    // as text gives what the regular expression did, many times faster.
+    struct Matcher {
+        enum class Kind { Pattern, Phrase, Expression, Invalid } kind = Kind::Invalid;
+        const std::regex* pattern = nullptr;
+        std::string phrase;  // in lower case
+        std::regex expression;
+    };
+    const auto lowerAscii = [](std::string text) {
+        for (char& c : text) {
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        }
+        return text;
+    };
+    std::map<std::string, Matcher> matchers;
+    bool phrases = false;
+    for (const auto& task : tasks) {
+        for (const auto& symptom : task.symptoms) {
+            if (matchers.count(symptom)) continue;
+            Matcher matcher;
+            const auto mapped = symptomPatterns.find(symptom);
+            if (mapped != symptomPatterns.end()) {
+                matcher.kind = Matcher::Kind::Pattern;
+                matcher.pattern = &mapped->second;
+            } else if (!symptom.empty() && symptom.find_first_of(".^$|()[]{}*+?\\") == std::string::npos) {
+                matcher.kind = Matcher::Kind::Phrase;
+                matcher.phrase = lowerAscii(symptom);
+                phrases = true;
+            } else {
+                try {
+                    matcher.expression = std::regex(symptom, std::regex::icase);
+                    matcher.kind = Matcher::Kind::Expression;
+                } catch (const std::regex_error&) {
+                    matcher.kind = Matcher::Kind::Invalid;
+                    std::cerr << "Skipping QTL symptom with an invalid pattern: " << symptom << "\n";
                 }
             }
+            matchers.emplace(symptom, std::move(matcher));
         }
+    }
+
+    std::vector<fs::path> files;
+    glia::util::forEachSourceFile(root, globals.ignoredDirs, globals.extensions, true, [&](const fs::path& filePath) {
+        if (filePath.filename() != "qtl_output.txt") files.push_back(filePath);
     });
+
+    // What a file adds to each task, and what is said about it, kept until all are read so that
+    // the report is in the same order whichever thread read which file.
+    struct FileResult {
+        std::vector<int> added;
+        std::string said;
+    };
+    const auto scan = [&](const fs::path& filePath) {
+        FileResult result;
+        result.added.assign(tasks.size(), 0);
+        std::ifstream file(filePath);
+        if (!file.is_open()) return result;
+        std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        const std::string lowered = phrases ? lowerAscii(content) : std::string();
+        std::ostringstream said;
+
+        // Several tasks share symptoms, so what each finds in this file is kept.
+        std::map<std::string, int> counts;
+        for (size_t t = 0; t < tasks.size(); ++t) {
+            for (const auto& symptom : tasks[t].symptoms) {
+                const Matcher& matcher = matchers.at(symptom);
+                auto known = counts.find(symptom);
+                if (known == counts.end()) {
+                    int count = 0;
+                    if (matcher.kind == Matcher::Kind::Pattern) {
+                        count = static_cast<int>(glia::util::findViolations(symptom, content, *matcher.pattern).size());
+                    } else if (matcher.kind == Matcher::Kind::Phrase) {
+                        count = lowered.find(matcher.phrase) != std::string::npos ? 1 : 0;
+                    } else if (matcher.kind == Matcher::Kind::Expression) {
+                        count = std::regex_search(content, matcher.expression) ? 1 : 0;
+                    }
+                    known = counts.emplace(symptom, count).first;
+                }
+                if (known->second == 0) continue;
+                if (matcher.kind == Matcher::Kind::Pattern) {
+                    said << "DEBUG: Found " << known->second << " violations for symptom: " << symptom << " in " << filePath.filename() << "\n";
+                }
+                result.added[t] += known->second;
+            }
+        }
+        result.said = said.str();
+        return result;
+    };
+
+    // The files are shared out among the processor's threads. The patterns are only read.
+    std::vector<FileResult> results(files.size());
+    std::atomic<size_t> nextFile{0};
+    const auto work = [&] {
+        for (size_t i = nextFile++; i < files.size(); i = nextFile++) results[i] = scan(files[i]);
+    };
+    const size_t threads = std::max<size_t>(1, std::min<size_t>(files.size(), std::thread::hardware_concurrency()));
+    std::vector<std::thread> workers;
+    for (size_t i = 1; i < threads; ++i) workers.emplace_back(work);
+    work();
+    for (auto& worker : workers) worker.join();
+
+    for (const auto& result : results) {
+        std::cout << result.said;
+        for (size_t t = 0; t < tasks.size(); ++t) tasks[t].violationCount += result.added[t];
+    }
+    std::cout << std::flush;
 }
 
 std::string QtlCommand::formatTaskList(const std::vector<QtlTask>& tasks) {

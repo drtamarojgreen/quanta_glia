@@ -39,9 +39,9 @@ Results score_penalty_violation_delta = 2
 Results score_ignored_dirs_pruned = 1
 
 # This repository's exceptions, from data/bypass.xml
-Results bypass_entries = 141
+Results bypass_entries = 137
 Results bypass_invalid_entries = 0
-Results bypassed_violations = 235
+Results bypassed_violations = 230
 Results bypass_unused_entries = 0
 
 Results tui_name = status
@@ -70,7 +70,7 @@ Results tui_benchmarks_implemented = 1
 Results tui_whatif_implemented = 1
 Results tui_tutorial_steps = 7
 Results tui_benchmark_timers = 3
-Results tui_tabs_drawn = 19
+Results tui_tabs_drawn = 23
 Results tui_active_tab_follows_view = 1
 Results tui_modules = 7
 Results tui_monochrome_utf8_safe = 1

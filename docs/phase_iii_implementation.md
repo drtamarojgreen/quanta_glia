@@ -92,7 +92,7 @@ pruning:
 
 The testing strategy will evolve to handle live service dependencies gracefully.
 
--   **Unit Tests (`tests/unit/`):**
+-   **Unit Tests (`tests/e2e/`):**
     -   Create tests for the new API clients (`ethos_client.py`, `sensa_client.py`), mocking the underlying HTTP library (e.g., `requests`) to ensure correct payload construction and response handling.
     -   Create tests for the `requirements.txt` parser to validate it can correctly identify dependencies.
 

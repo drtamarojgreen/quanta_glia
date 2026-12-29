@@ -5,6 +5,7 @@ in its own HOME / GLIA_HOME with its own copy of rules.xml, and any git remote
 it uses is a local bare repository, so nothing outside the temporary directory is
 touched.
 """
+import fnmatch
 import os
 try:
     import resource
@@ -77,6 +78,26 @@ def glia(home, *args, stdin="", cwd=None, env=None, timeout=30):
 def git(cwd, *args):
     return subprocess.run(["git", *args], cwd=str(cwd), check=True, capture_output=True, text=True,
                           env=dict(os.environ, **IDENTITY)).stdout.strip()
+
+
+def repository_files():
+    """The files of this checkout that git would commit, relative to its root. A copy without
+    .git, such as an unpacked archive, has every file that .gitignore doesn't exclude."""
+    if (REPO_ROOT / ".git").exists():
+        return [name for name in git(REPO_ROOT, "ls-files", "-co", "--exclude-standard").split("\n") if name]
+    patterns = [line.strip() for line in (REPO_ROOT / ".gitignore").read_text().splitlines()
+                if line.strip() and not line.startswith("#")]
+    files = []
+    for path in sorted(REPO_ROOT.rglob("*")):
+        name = path.relative_to(REPO_ROOT).as_posix()
+        parts = path.relative_to(REPO_ROOT).parts
+        if not path.is_file() or "__pycache__" in parts or parts[0].startswith("."):
+            continue
+        excluded = any(fnmatch.fnmatch(name, p.rstrip("/") + "/*") if p.endswith("/") else
+                       fnmatch.fnmatch(name, p) or fnmatch.fnmatch(path.name, p) for p in patterns)
+        if not excluded:
+            files.append(name)
+    return files
 
 
 def commit(repo, name="f.txt", text="content\n", message="change"):

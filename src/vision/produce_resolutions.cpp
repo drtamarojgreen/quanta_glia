@@ -30,8 +30,15 @@ std::string ProduceResolutions::extractIdentifier(const std::string& line) {
         }
     }
 
-    // Fall back to first alphanumeric token if no pattern matches
-    auto tokens = tokenize(line);
+    // gcc and clang quote the name that a message is about
+    static const std::regex quotedName(R"('([A-Za-z_][A-Za-z0-9_]*)')");
+    const std::string start = line.substr(0, 4096); // std::regex recurses, so not the whole of a very long line
+    std::smatch named;
+    if (std::regex_search(start, named, quotedName)) return named[1].str();
+
+    // Otherwise the first word of the message, after the location
+    static const std::regex location(R"(^\S+?(?::\d+){1,2}:\s*|^\S+?\(\d+(?:,\d+)?\):?\s*)");
+    auto tokens = tokenize(std::regex_replace(start, location, "", std::regex_constants::format_first_only));
     for (const auto& token : tokens) {
         if (!token.empty() && std::isalpha(token[0])) {
             std::string ident = token;
@@ -83,23 +90,27 @@ std::vector<Alternative> ProduceResolutions::produce(const ErrorObject& obj) {
 
         std::string identifier = extractIdentifier(entry.text);
         std::string suggestedName = similarName(identifier);
+        // A log counts lines from 1, and an alternative from 0. -1 is for a line that isn't known.
+        const int lineIndex = entry.lineNumber - 1;
 
         // --------- Alternative 1: Rename fix ----------
         Alternative renameAlt;
         renameAlt.filename = entry.filename;
-        renameAlt.startLine = entry.lineNumber;
-        renameAlt.endLine = entry.lineNumber;
+        renameAlt.startLine = lineIndex;
+        renameAlt.endLine = lineIndex;
         renameAlt.type = "RENAME_SIMILAR";
         renameAlt.name = "Rename to similar";
         renameAlt.confidence = 7;
         renameAlt.newText = suggestedName;
+        renameAlt.findText = identifier;
+        renameAlt.replaceText = suggestedName;
         alternatives.push_back(renameAlt);
 
         // --------- Alternative 2: Insert Debug ----------
         Alternative debugAlt;
         debugAlt.filename = entry.filename;
-        debugAlt.startLine = entry.lineNumber;
-        debugAlt.endLine = entry.lineNumber;
+        debugAlt.startLine = lineIndex;
+        debugAlt.endLine = lineIndex;
         debugAlt.type = "INSERT_DEBUG";
         debugAlt.name = "Insert debug statement";
         debugAlt.confidence = 5;
@@ -111,8 +122,8 @@ std::vector<Alternative> ProduceResolutions::produce(const ErrorObject& obj) {
         for (auto it = range.first; it != range.second; ++it) {
             Alternative typeAlt;
             typeAlt.filename = entry.filename;
-            typeAlt.startLine = it->second.atLineZero ? 0 : entry.lineNumber;
-            typeAlt.endLine = it->second.atLineZero ? 0 : entry.lineNumber;
+            typeAlt.startLine = it->second.atLineZero ? 0 : lineIndex;
+            typeAlt.endLine = it->second.atLineZero ? 0 : lineIndex;
             typeAlt.type = it->second.name;
             typeAlt.name = it->second.name;
             typeAlt.confidence = it->second.confidence;

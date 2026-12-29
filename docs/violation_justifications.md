@@ -1,6 +1,6 @@
 # Violation Justifications
 
-Every violation `glia score` reports on this tree, with a verdict for each. It covers 236 hits. To reproduce the count, run `glia score` from the repository root on a clean tree.
+Every violation `glia score` reports on this tree, with a verdict for each. It covers 230 hits. To reproduce the count, run `glia score` from the repository root on a clean tree.
 
 Justified hits are bypassed for this repository in `data/bypass.xml`, so they no longer count towards the score. Anything not justified still counts.
 
@@ -12,16 +12,16 @@ A hit counts once for each occurrence and each rule list that has the rule, so t
 |---|---|---|
 | Not justified | 0 | The rule found a real problem. Fix the code |
 | Partly justified | 0 | The code is needed, but could be better |
-| Justified | 236 | The code is correct as written. The rule matched something it wasn't meant to |
+| Justified | 230 | The code is correct as written. The rule matched something it wasn't meant to |
 
 ## By rule
 
 | Rule | Hits | Not justified | Partly | Justified |
 |---|---:|---:|---:|---:|
-| One-line return | 101 | 0 | 0 | 101 |
+| One-line return | 97 | 0 | 0 | 97 |
 | Meaningless Assertion | 42 | 0 | 0 | 42 |
 | TODO/FIXME | 36 | 0 | 0 | 36 |
-| Raw Pointer Management | 20 | 0 | 0 | 20 |
+| Raw Pointer Management | 18 | 0 | 0 | 18 |
 | Boilerplate words | 13 | 0 | 0 | 13 |
 | Magic Prototype Placeholder | 11 | 0 | 0 | 11 |
 | AI phrases | 5 | 0 | 0 | 5 |
@@ -47,9 +47,9 @@ None.
 | Required: maps a `target` in rules.xml to a class. C++ has no reflection, so the factory needs one creator per command. | 1 |
 | Required: a command's name and description, which the `Command` interface needs. | 30 |
 | Detector definition: this line is the pattern text glia searches for, or describes it. | 21 |
-| Ordinary English: the word is prose or a string, not a `new` or `delete` expression. | 16 |
-| Test code: a helper or a small program used as test input. | 12 |
-| Normal code: a branch that returns a real result. The rule matched the `{ return ...; }` block, not a stub. | 10 |
+| Ordinary English: the word is prose or a string, not a `new` or `delete` expression. | 14 |
+| Test code: a helper or a small program used as test input. | 9 |
+| Normal code: a branch that returns a real result. The rule matched the `{ return ...; }` block, not a stub. | 9 |
 | Test or sample data, where the literal value doesn't matter. | 6 |
 | Real data: `"test"` is a value this code needs, not a placeholder. | 5 |
 | A real value: `todo` is an accepted status word for a task. | 2 |
@@ -186,15 +186,13 @@ None.
 | `src/util/string_utils.h:65` | waste-scan | One-line return | `} catch (const std::regex_error&) {` | Normal code |
 | `src/util/string_utils.h:77` | waste-scan | One-line return | `} catch (const std::regex_error&) { return false; }` | Normal code |
 | `src/util/xml_parser.h:17` | waste-scan | One-line return | `std::string getAttribute(const std::string& key) const {` | Normal code |
-| `src/vision/analyze_lines.cpp:10` | waste-scan | One-line return | `[](char ch1, char ch2) {` | Normal code |
 | `src/vision/produce_resolutions.cpp:23` | waste-scan | One-line return | `if (match.size() > 1) {` | Normal code |
-| `test/test_core_modules.cpp:31` | waste-scan | One-line return | `std::string text() const { return m_out.str(); }` | Test code |
-| `test/test_core_modules.cpp:40` | waste-scan | One-line return | `std::string title() const override { return "Widget Title"; }` | Test code |
-| `test/test_environment.cpp:20` | waste-scan | One-line return | `const std::string mainContent = "int main(){return 0;}\n";` | Test code |
-| `test/test_integration.cpp:45` | waste-scan | One-line return | `const std::string initialMainContent = "int main() { return 0; }\n";` | Test code |
-| `test/test_try_alternatives.cpp:17` | waste-scan | One-line return | `const std::string mainContent = "int main(){return 0;}\n";` | Test code |
-| `test/test_workflow.cpp:36` | waste-scan | One-line return | `static WorkflowDocument loadDoc() {` | Test code |
-| `test/test_workflow.cpp:547` | waste-scan | Boilerplate words | `// Neither is a non-repo directory, while an empty placeholder is cloned into.` | Ordinary English |
+| `tests/unit/test_core_modules.cpp:31` | waste-scan | One-line return | `std::string text() const { return m_out.str(); }` | Test code |
+| `tests/unit/test_environment.cpp:20` | waste-scan | One-line return | `const std::string mainContent = "int main(){return 0;}\n";` | Test code |
+| `tests/unit/test_integration.cpp:45` | waste-scan | One-line return | `const std::string initialMainContent = "int main() { return 0; }\n";` | Test code |
+| `tests/unit/test_try_alternatives.cpp:17` | waste-scan | One-line return | `const std::string mainContent = "int main(){return 0;}\n";` | Test code |
+| `tests/unit/test_workflow.cpp:36` | waste-scan | One-line return | `static WorkflowDocument loadDoc() {` | Test code |
+| `tests/unit/test_workflow.cpp:547` | waste-scan | Boilerplate words | `// Neither is a non-repo directory, while an empty placeholder is cloned into.` | Ordinary English |
 | `tests/bdd/test_bypass_bdd.py:11` | restrictions | Meaningless Assertion | `BAD = "assert(true);\n"` | Test data |
 | `tests/bdd/test_bypass_bdd.py:11` | verify-structure | Meaningless Assertion | `BAD = "assert(true);\n"` | Test data |
 | `tests/bdd/test_bypass_bdd.py:69` | restrictions | Meaningless Assertion | `source(home, text="assert(true); // known\nassert(true); // new\n")` | Test data |
@@ -286,13 +284,9 @@ None.
 | `tests/sdd/cards/WorkflowCommandsClass.cpp:20` | waste-scan | One-line return | `int code(const glia::core::CommandResult& r) { return static_cast<int>(r.code); }` | Test code |
 | `tests/sdd/cards/WorkflowCommandsClass.cpp:44` | restrictions | Raw Pointer Management | `// edit / delete / add / update` | Ordinary English |
 | `tests/sdd/cards/WorkflowCommandsClass.cpp:44` | verify-structure | Raw Pointer Management | `// edit / delete / add / update` | Ordinary English |
-| `tests/sorrel/first_sorrel_test.cpp:17` | waste-scan | One-line return | `{` | Test code |
-| `tests/sorrel/sdd/card_runner.cpp:23` | waste-scan | One-line return | `if (fs::exists(executable_parent_path) && fs::is_directory(executable_parent_path)) {` | Test code |
-| `tests/sorrel/sdd/card_runner.cpp:34` | waste-scan | One-line return | `if (!pipe) {` | Test code |
-| `tests/sorrel/sorrel_cli_invocation_sip.cpp:12` | waste-scan | One-line return | `if (fs::exists(current_path / "sdd") && fs::is_directory(current_path / "sdd")) {` | Test code |
-| `tests/sorrel/sorrel_create_file_sip.cpp:13` | restrictions | Raw Pointer Management | `// We don't delete it here, as cleanup is a separate question/sip.` | Ordinary English |
-| `tests/sorrel/sorrel_create_file_sip.cpp:13` | verify-structure | Raw Pointer Management | `// We don't delete it here, as cleanup is a separate question/sip.` | Ordinary English |
-| `tests/sorrel/sorrel_create_file_sip.cpp:30` | waste-scan | One-line return | `{` | Test code |
-| `tests/unit/test_quanta_glia.py:151` | restrictions | Raw Pointer Management | `(dir_to_prune / "file.txt").write_text("delete me")` | Ordinary English |
-| `tests/unit/test_quanta_glia.py:151` | verify-structure | Raw Pointer Management | `(dir_to_prune / "file.txt").write_text("delete me")` | Ordinary English |
-| `tests/unit/test_research_integration.py:78` | verify-structure | Magic Prototype Placeholder | `answer = '{"user_id": 123, "user_name": "test"}'` | Test or sample data, where the literal value doesn't matter. |
+| `tests/sdd/first_sorrel_test.cpp:17` | waste-scan | One-line return | `{` | Test code |
+| `tests/sdd/card_runner.cpp:23` | waste-scan | One-line return | `if (fs::exists(executable_parent_path) && fs::is_directory(executable_parent_path)) {` | Test code |
+| `tests/sdd/card_runner.cpp:34` | waste-scan | One-line return | `if (!pipe) {` | Test code |
+| `tests/e2e/test_quanta_glia.py:151` | restrictions | Raw Pointer Management | `(dir_to_prune / "file.txt").write_text("delete me")` | Ordinary English |
+| `tests/e2e/test_quanta_glia.py:151` | verify-structure | Raw Pointer Management | `(dir_to_prune / "file.txt").write_text("delete me")` | Ordinary English |
+| `tests/e2e/test_research_integration.py:78` | verify-structure | Magic Prototype Placeholder | `answer = '{"user_id": 123, "user_name": "test"}'` | Test or sample data, where the literal value doesn't matter. |

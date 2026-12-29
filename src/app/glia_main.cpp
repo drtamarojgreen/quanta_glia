@@ -2,6 +2,7 @@
 #include "command_loader.h"
 #include "command_factory.h"
 #include "plugins.h"
+#include "version.h"
 #include "../util/benchmark_utils.h"
 #include "glia_git_cmds.h"
 #include "glia_workspace_cmds.h"
@@ -25,6 +26,7 @@
 #include "glia_qtl_cmd.h"
 #include "glia_workflow_cmds.h"
 #include "glia_plan_cmd.h"
+#include "glia_update_cmd.h"
 #include "../util/fs_utils.h"
 #include <filesystem>
 #include "../cli/cli.h"
@@ -91,9 +93,15 @@ void registerAllCreators() {
     registerCommand<ReviewCommand>("ReviewCommand");
     registerCommand<CleanCommand>("CleanCommand");
     registerCommand<PlanCommand>("PlanCommand");
+    registerCommand<UpdateLocalCommand>("UpdateLocalCommand");
 }
 
 int main(int argc, char** argv) {
+    // Before anything is read, so that it answers without rules and writes nothing.
+    if (asksForVersion(argc, argv)) {
+        std::cout << "glia " << kVersion << std::endl;
+        return static_cast<int>(glia::core::ExitCode::Success);
+    }
     try {
         using glia::util::BenchmarkTimer;
         BenchmarkTimer::start("boot");
@@ -137,9 +145,15 @@ int main(int argc, char** argv) {
         std::vector<std::string> pos = parser.getPositional();
         std::string cmdName = pos.empty() ? "status" : pos[0];
 
+        const auto topic = helpTopic(parser);
+        // An option alone would open the dashboard and wait for input.
+        if (!topic && pos.empty() && !parser.getOptions().empty()) {
+            std::cerr << "Error: Unknown option: " << parser.getOptions().begin()->first << ". Run glia --help for the list.\n";
+            return static_cast<int>(glia::core::ExitCode::UsageError);
+        }
         auto* cmd = registry.getCommand(cmdName);
         glia::core::CommandResult result;
-        if (const auto topic = helpTopic(parser)) {
+        if (topic) {
             if (topic->empty()) std::cout << Translator::t("help_header") << "\n\n";
             result = showHelp(registry, "glia", *topic);
         } else if (cmd) {

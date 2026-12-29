@@ -15,9 +15,9 @@ This strategy adheres to the conventions established in `docs/unit_testing_plan.
 
 ---
 
-## 2. Unit Testing (`tests/unit/test_pruner.py`)
+## 2. Unit Testing (`tests/e2e/test_pruner.py`)
 
-A new test file, `tests/unit/test_pruner.py`, will be created to house all unit tests for the `pruner.py` script.
+A new test file, `tests/e2e/test_pruner.py`, will be created to house all unit tests for the `pruner.py` script.
 
 ### 2.1. Scope and Objectives
 
@@ -87,7 +87,7 @@ A `unittest.TestCase` class will manage the test environment using `setUp()` and
 
 ## 4. Test Execution
 
-As per `scripts/test_all.sh`, the new unit tests in `tests/unit/` will be automatically discovered and run. A similar command should be added to the appropriate test script to execute the new integration tests.
+As per `scripts/test_all.sh`, the new unit tests in `tests/e2e/` will be automatically discovered and run. A similar command should be added to the appropriate test script to execute the new integration tests.
 
 Example command to add to `scripts/test_all.sh` or a similar script:
 ```bash

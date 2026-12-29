@@ -9,7 +9,10 @@ redundancy, obsolescence, and low impact, and then merges, archiving, or
 deleting them based on configurable thresholds.
 """
 
+import math
 import os
+import stat
+import re
 import sys
 import logging
 import shutil
@@ -21,7 +24,7 @@ from typing import List, Literal
 
 # Add the project root to the Python path to allow for absolute imports
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts.utils import load_config, setup_pruner_logger
+from scripts.utils import load_config, main_settings, setup_pruner_logger
 
 # --- Typed Data Models (as per Phase II spec) ---
 
@@ -51,16 +54,15 @@ class PruneDecision:
 
 # --- Core Logic Functions (as per Phase II spec) ---
 
-def calculate_composite_score(repo: 'RepoRecord', age_days: int, weights: dict) -> float:
+def calculate_composite_score(repo: 'RepoRecord', age_days: int, weights: dict, age_threshold_days: int = 365) -> float:
     """
     Calculates a composite score for a repository based on multiple factors.
     In Phase II, most scores are mocked. The age score is normalized.
     A higher score indicates a higher likelihood of being pruned.
     """
-    # Normalize age. Let's cap normalization at 365 days for stability.
+    # Normalize age: it counts in full from age_threshold_days on.
     # A higher age gives a higher score.
-    max_age_for_norm = 365.0
-    normalized_age = min(age_days / max_age_for_norm, 1.0)
+    normalized_age = min(age_days / float(age_threshold_days), 1.0)
 
     # Scores are assumed to be between 0.0 and 1.0
     # For usage, a lower score is worse, so we use (1 - usage_score)
@@ -97,9 +99,86 @@ def get_ethical_verdict(repo_name: str, decision: DecisionType) -> (Literal["ALL
     """
     if decision in ["DELETE", "ARCHIVE"]:
         # This check simulates a policy from QuantaEthos
-        if "critical" in repo_name or "protected" in repo_name:
+        if "critical" in repo_name.lower() or "protected" in repo_name.lower():
             return "DENY", "Ethical governor blocked action on a protected repository."
     return "ALLOW", "Action approved by ethical governor."
+
+DEPENDENCY_MANIFESTS = ("requirements.txt", "package.json", "go.mod", "pom.xml")
+
+
+def read_numbers(section: dict, key: str) -> dict:
+    """The numbers of a map in the pruning configuration. Raises ValueError for anything else."""
+    values = section.get(key) or {}
+    if not isinstance(values, dict):
+        raise ValueError(f"pruning.{key} has to be a map of numbers")
+    numbers = {}
+    for name, value in values.items():
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            number = math.nan
+        if not math.isfinite(number):
+            raise ValueError(f"pruning.{key}.{name} isn't a number: {value!r}")
+        numbers[name] = number
+    return numbers
+
+
+def read_age_threshold(section: dict):
+    """pruning.age_threshold_days, or None without one. Raises ValueError if it isn't a whole number of days."""
+    if 'age_threshold_days' not in section:
+        return None
+    text = str(section['age_threshold_days'])
+    if not re.fullmatch(r'[0-9]{1,10}', text) or not 0 < int(text) <= 2147483647:
+        raise ValueError(f"pruning.age_threshold_days has to be a whole number of days, 1 or more: {text!r}")
+    return int(text)
+
+
+def names_limit(config_path) -> bool:
+    """Whether a line of the file starts with age_threshold_days, which it then means to set."""
+    with open(config_path, encoding='utf-8-sig') as config:
+        return any(line.lstrip().startswith('age_threshold_days') for line in config)
+
+
+def latest_change(repository: Path) -> float:
+    """
+    When the repository's most recent file was changed, leaving out .git and links. Without a
+    file it is the directory's date. Raises OSError if that can't be read.
+    """
+    def unreadable(error):
+        raise error
+
+    newest = None
+    for folder, folders, files in os.walk(repository, onerror=unreadable):
+        folders[:] = [name for name in folders if name != ".git"]
+        for name in files:
+            if name == ".git":
+                continue
+            info = os.lstat(os.path.join(folder, name))
+            if stat.S_ISREG(info.st_mode) and (newest is None or info.st_mtime > newest):
+                newest = info.st_mtime
+    return repository.stat().st_mtime if newest is None else newest
+
+
+def build_dependency_map(knowledge_base: Path) -> set:
+    """
+    The repositories that another one's manifest names exactly, as RESTRICTIONS.md requires.
+    Raises OSError if a folder or manifest can't be read, as a dependency could then be pruned.
+    """
+    names = {entry.name for entry in knowledge_base.iterdir() if entry.is_dir()}
+    patterns = {name: re.compile(rf"(?<![\w.-]){re.escape(name)}(?![\w-]|\.(?!git\b)\w)") for name in names}
+
+    def unreadable(error):
+        raise error
+
+    dependencies = set()
+    for folder, _, files in os.walk(knowledge_base, onerror=unreadable):
+        for manifest in set(files).intersection(DEPENDENCY_MANIFESTS):
+            path = Path(folder) / manifest
+            owner = path.relative_to(knowledge_base).parts[0]  # its own name doesn't make it a dependency
+            text = path.read_text(encoding="utf-8", errors="replace")
+            dependencies.update(name for name in names if name != owner and patterns[name].search(text))
+    return dependencies
+
 
 def run_pruning(args):
     """Contains the core logic for pruning."""
@@ -116,8 +195,10 @@ def run_pruning(args):
         sys.exit(1)
 
     # --- Load Configuration ---
-    main_config = config_data.get('main', {})
-    pruning_config = config_data.get('pruning', {})
+    main_config = main_settings(config_data)
+    pruning_config = dict(config_data.get('pruning', {}))
+    if 'age_threshold_days' in main_config:  # glia takes it outside the section as well
+        pruning_config.setdefault('age_threshold_days', main_config['age_threshold_days'])
 
     KNOWLEDGE_BASE = Path(main_config.get("knowledge_base", "./knowledge_base"))
     ARCHIVE_PATH = Path(pruning_config.get("archive_path", "repo_archive/"))
@@ -125,8 +206,16 @@ def run_pruning(args):
     # Determine strategy: CLI flag > config file > default
     strategy = args.strategy or pruning_config.get("default_strategy", "conservative")
     
-    weights = pruning_config.get('scoring_weights', {})
-    thresholds = pruning_config.get('decision_thresholds', {})
+    try:
+        weights = read_numbers(pruning_config, 'scoring_weights')
+        thresholds = read_numbers(pruning_config, 'decision_thresholds')
+        age_threshold = read_age_threshold(pruning_config)
+        if age_threshold is None and names_limit(args.config):
+            raise ValueError("age_threshold_days is in the configuration and can't be read: it needs the form 'age_threshold_days: DAYS'")
+    except ValueError as error:
+        logger.error(f"Invalid configuration: {error}")
+        print(f"Error: {error}", file=sys.stderr)
+        sys.exit(1)
 
     logger.info(f"Knowledge base: {KNOWLEDGE_BASE}")
     logger.info(f"Archive path: {ARCHIVE_PATH}")
@@ -141,13 +230,29 @@ def run_pruning(args):
         print(f"Error: Knowledge base directory not found at: {KNOWLEDGE_BASE}", file=sys.stderr)
         sys.exit(1)
 
+    try:
+        dependencies = build_dependency_map(KNOWLEDGE_BASE)
+    except OSError as error:
+        logger.error(f"Unable to read the dependencies: {error}")
+        print(f"Error: unable to read the dependencies, so nothing was pruned: {error}", file=sys.stderr)
+        sys.exit(1)
+    archive_location = ARCHIVE_PATH.resolve()
+    failed = 0
+
     now = datetime.now()
     logger.info(f"Scanning {KNOWLEDGE_BASE} for repositories...")
 
-    for repo_dir in KNOWLEDGE_BASE.iterdir():
+    for repo_dir in sorted(KNOWLEDGE_BASE.iterdir()):
         if repo_dir.is_dir():
+            if repo_dir.is_symlink():
+                logger.info(f"Left {repo_dir.name}: it is a link, not a repository of the knowledge base.")
+                continue
+            location = repo_dir.resolve()
+            if location == archive_location or location in archive_location.parents:
+                logger.info(f"Left {repo_dir.name}: the archive is in it.")
+                continue
             try:
-                mtime = repo_dir.stat().st_mtime
+                mtime = latest_change(repo_dir)
                 last_modified_date = datetime.fromtimestamp(mtime)
                 age = now - last_modified_date
                 
@@ -157,8 +262,11 @@ def run_pruning(args):
                     last_activity_at=last_modified_date
                 )
 
-                score = calculate_composite_score(repo_record, age.days, weights)
+                score = calculate_composite_score(repo_record, age.days, weights, age_threshold or 365)
                 decision, reason = make_pruning_decision(score, thresholds)
+                # Whatever it scores, nothing younger than the limit goes.
+                if age_threshold and age.days < age_threshold and decision in ["DELETE", "ARCHIVE"]:
+                    decision, reason = "REVIEW", f"{age.days} days is under age_threshold_days ({age_threshold})"
 
                 prune_decision = PruneDecision(
                     repo_name=repo_record.name,
@@ -192,19 +300,31 @@ def run_pruning(args):
 
                 logger.info(f"Evaluated {repo_record.name}: Score={score}, Decision={decision}", extra=log_extra)
 
+                if decision in ["DELETE", "ARCHIVE"] and repo_record.name in dependencies:
+                    logger.warning(f"Action '{decision}' on {repo_record.name} was blocked: it is a dependency.", extra=log_extra)
+                    print(f"BLOCKED {decision} on {repo_record.name}: another repository depends on it.")
+                    continue
+
                 # --- Execute Action ---
                 if decision == "ARCHIVE":
-                    ARCHIVE_PATH.mkdir(exist_ok=True)
                     destination = ARCHIVE_PATH / repo_record.name
-                    if args.dry_run:
+                    if os.path.lexists(destination):
+                        # shutil.move would put it inside the one that was archived before.
+                        logger.error(f"Not archived: {destination} exists already.", extra=log_extra)
+                        print(f"Error: {repo_record.name} wasn't archived, as {destination} exists already.", file=sys.stderr)
+                        failed += 1
+                    elif args.dry_run:
                         print(f"[DRY RUN] Would archive {repo_record.name} to {destination}")
                     else:
                         try:
+                            ARCHIVE_PATH.mkdir(parents=True, exist_ok=True)
                             shutil.move(str(repo_record.path), str(destination))
                             print(f"Archived {repo_dir.name} to {destination}")
                             logger.info(f"Archived {repo_record.name}", extra=log_extra)
                         except Exception as e:
                             logger.error(f"Failed to archive {repo_record.name}: {e}", extra=log_extra)
+                            print(f"Error: unable to archive {repo_record.name}: {e}", file=sys.stderr)
+                            failed += 1
 
                 elif decision == "DELETE":
                     if strategy == "aggressive":
@@ -217,6 +337,8 @@ def run_pruning(args):
                                 logger.info(f"Deleted {repo_record.name}", extra=log_extra)
                             except Exception as e:
                                 logger.error(f"Failed to delete {repo_record.name}: {e}", extra=log_extra)
+                                print(f"Error: unable to remove {repo_record.name}: {e}", file=sys.stderr)
+                                failed += 1
                     else:
                         logger.warning(f"DELETE action for {repo_record.name} blocked. Strategy is '{strategy}', not 'aggressive'.", extra=log_extra)
                         print(f"SKIPPED DELETE of {repo_record.name} (strategy is '{strategy}')")
@@ -226,6 +348,13 @@ def run_pruning(args):
 
             except FileNotFoundError:
                 logger.warning(f"Could not stat directory {repo_dir}, it may have been removed.")
+            except OSError as error:
+                logger.error(f"Left {repo_dir.name}: its file dates can't be read: {error}")
+                print(f"Error: {repo_dir.name} was left, as its file dates can't be read: {error}", file=sys.stderr)
+                failed += 1
+
+    if failed:
+        sys.exit(1)
 
 
 def main():

@@ -1,6 +1,8 @@
 #include "trigger.h"
+#include "../util/fs_utils.h"
 #include "../util/string_utils.h"
 #include <chrono>
+#include <filesystem>
 #include <ctime>
 #include <fstream>
 #include <iomanip>
@@ -10,6 +12,13 @@
 namespace glia::trigger {
 
 namespace {
+// In <GLIA_HOME>, rather than the directory glia runs in, which can be a repository that the
+// command commits.
+std::string historyPath() {
+    const std::string path = (std::filesystem::path(glia::util::gliaHome()) / "command.history").string();
+    return path;
+}
+
 std::string utcIsoNow() {
     const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
     const std::tm* gm = std::gmtime(&now);
@@ -35,7 +44,9 @@ bool parseHistoryInt(const std::string& raw, long long& out) {
 }
 
 void TriggerEngine::record(const HistoryEntry& entry) {
-    std::ofstream out("command.history", std::ios::app);
+    std::error_code ec;
+    std::filesystem::create_directories(glia::util::gliaHome(), ec);
+    std::ofstream out(historyPath(), std::ios::app);
     if (out.is_open()) {
         const std::string ts = entry.timestamp.empty() ? utcIsoNow() : entry.timestamp;
         out << entry.command << " | " << entry.exitCode << " | " << entry.durationMs << " | " << ts << "\n";
@@ -44,7 +55,7 @@ void TriggerEngine::record(const HistoryEntry& entry) {
 
 std::vector<HistoryEntry> TriggerEngine::load() {
     std::vector<HistoryEntry> entries;
-    std::ifstream in("command.history");
+    std::ifstream in(historyPath());
     std::string line;
     while (std::getline(in, line)) {
         const std::string clean = glia::util::trim(line);

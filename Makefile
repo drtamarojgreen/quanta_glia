@@ -16,15 +16,15 @@ VISION_SOURCES := \
 	src/vision/create_reports.cpp
 
 VISION_TEST_SOURCES := \
-	test/test_analyze_lines.cpp \
-	test/test_environment.cpp \
-	test/test_log_reader.cpp \
-	test/test_main.cpp \
-	test/test_produce_resolutions.cpp \
-	test/test_try_alternatives.cpp \
-	test/test_integration.cpp \
-	test/test_sample_logs.cpp \
-	test/test_helpers.cpp
+	tests/unit/test_analyze_lines.cpp \
+	tests/unit/test_environment.cpp \
+	tests/unit/test_log_reader.cpp \
+	tests/unit/test_main.cpp \
+	tests/unit/test_produce_resolutions.cpp \
+	tests/unit/test_try_alternatives.cpp \
+	tests/unit/test_integration.cpp \
+	tests/unit/test_sample_logs.cpp \
+	tests/unit/test_helpers.cpp
 
 # Mirrors CMakeLists.txt's GLIA_SOURCES_NO_MAIN list.
 GLIA_COMMON_SOURCES := \
@@ -67,6 +67,15 @@ GLIA_COMMON_SOURCES := \
 	src/app/tui/tui_configuration.cpp \
 	src/app/tui/tui_browser.cpp \
 	src/app/status_actions.cpp \
+	src/app/tui/tui_taskbox.cpp \
+	src/app/tui/tui_workflows.cpp \
+	src/app/status_tasks.cpp \
+	src/app/status_work.cpp \
+	src/app/glia_update_cmd.cpp \
+	src/app/tui/tui_sips.cpp \
+	src/app/tui/tui_visionlint.cpp \
+	src/util/programs.cpp \
+	src/util/local_update.cpp \
 	src/app/audit_cmd.cpp \
 	src/app/config_cmd.cpp \
 	src/app/annotate_cmd.cpp \
@@ -92,6 +101,11 @@ GLIA_COMMON_SOURCES := \
 # Mirrors CMakeLists.txt's SOURCES list for the sorrel executable.
 SORREL_SOURCES := \
 	src/app/main.cpp \
+	src/app/sips_cmd.cpp \
+	src/app/sip_cmd.cpp \
+	src/util/sip_clock.cpp \
+	src/util/timed_run.cpp \
+	src/util/sip_ledger.cpp \
 	src/app/command.cpp \
 	src/app/lifecycle.cpp \
 	src/app/about.cpp \
@@ -115,6 +129,16 @@ SORREL_SOURCES := \
 	src/app/tui/tui_configuration.cpp \
 	src/app/tui/tui_browser.cpp \
 	src/app/status_actions.cpp \
+	src/app/tui/tui_taskbox.cpp \
+	src/app/tui/tui_workflows.cpp \
+	src/app/status_tasks.cpp \
+	src/app/status_work.cpp \
+	src/app/glia_update_cmd.cpp \
+	src/app/glia_remove_binaries_cmd.cpp \
+	src/app/tui/tui_sips.cpp \
+	src/app/tui/tui_visionlint.cpp \
+	src/util/programs.cpp \
+	src/util/local_update.cpp \
 	src/app/annotate_cmd.cpp \
 	src/app/audit_cmd.cpp \
 	src/app/config_cmd.cpp \
@@ -188,6 +212,16 @@ SDD_TEST_SOURCES := \
 	src/app/tui/tui_configuration.cpp \
 	src/app/tui/tui_browser.cpp \
 	src/app/status_actions.cpp \
+	src/app/tui/tui_taskbox.cpp \
+	src/app/tui/tui_workflows.cpp \
+	src/app/status_tasks.cpp \
+	src/app/status_work.cpp \
+	src/app/glia_update_cmd.cpp \
+	src/app/glia_remove_binaries_cmd.cpp \
+	src/app/tui/tui_sips.cpp \
+	src/app/tui/tui_visionlint.cpp \
+	src/util/programs.cpp \
+	src/util/local_update.cpp \
 	src/app/annotate_cmd.cpp \
 	src/app/audit_cmd.cpp \
 	src/app/config_cmd.cpp \
@@ -224,11 +258,15 @@ SDD_TEST_SOURCES := \
 	src/platform/platform.cpp
 
 ALL_SOURCES := $(sort src/vision/main.cpp $(VISION_SOURCES) $(VISION_TEST_SOURCES) $(GLIA_COMMON_SOURCES) $(SORREL_SOURCES) $(SDD_TEST_SOURCES) \
-	test/test_qtl.cpp test/test_rules.cpp test/test_workflow.cpp test/test_core_modules.cpp test/test_tui_core.cpp test/test_tui_utils.cpp test/test_remove_binaries.cpp src/app/glia_main.cpp)
+	tests/unit/test_qtl.cpp tests/unit/test_rules.cpp tests/unit/test_workflow.cpp tests/unit/test_core_modules.cpp tests/unit/test_tui_core.cpp tests/unit/test_tui_utils.cpp tests/unit/test_remove_binaries.cpp src/app/glia_main.cpp)
 ALL_OBJECTS := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(ALL_SOURCES))
 DEP_FILES := $(ALL_OBJECTS:.o=.d)
 
-.PHONY: all test run clean install-rules
+# The SORREL runner finds each card beside a copy of its source, as it reads the decorators there.
+SORREL_CARD_NAMES := LowResourceClass SystemClass filesystem_create_file simulation_run string_trim_test windows_only_card \
+	network/network_test system/check_disk_space system/check_integrity system/check_os system/compiler_check
+
+.PHONY: all test run clean install-rules sorrel_cards
 all: visionlint VisionLintTest sorrel glia test_qtl test_rules test_workflow test_core_modules test_tui_core test_tui_utils test_remove_binaries sorrel_test
 
 # Installs data/rules.xml to $GLIA_HOME (default ~/.glia), where glia reads it.
@@ -244,32 +282,43 @@ VisionLintTest: $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(VISION_SOURCES) $(VISION_TEST_
 sorrel: $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(SORREL_SOURCES))
 	$(CXX) -o $@ $^
 
-glia: $(patsubst %.cpp,$(OBJ_DIR)/%.o,src/app/glia_main.cpp $(GLIA_COMMON_SOURCES)) | install-rules
+# The Sips and VisionLint panels run sorrel and visionlint, which are looked for beside glia.
+glia: $(patsubst %.cpp,$(OBJ_DIR)/%.o,src/app/glia_main.cpp $(GLIA_COMMON_SOURCES)) | install-rules sorrel visionlint
 	$(CXX) -o $@ $^
 
-test_qtl: $(patsubst %.cpp,$(OBJ_DIR)/%.o,test/test_qtl.cpp $(GLIA_COMMON_SOURCES)) | install-rules
+test_qtl: $(patsubst %.cpp,$(OBJ_DIR)/%.o,tests/unit/test_qtl.cpp $(GLIA_COMMON_SOURCES)) | install-rules
 	$(CXX) -o $@ $^
 
-test_rules: $(patsubst %.cpp,$(OBJ_DIR)/%.o,test/test_rules.cpp $(GLIA_COMMON_SOURCES)) | install-rules
+test_rules: $(patsubst %.cpp,$(OBJ_DIR)/%.o,tests/unit/test_rules.cpp $(GLIA_COMMON_SOURCES)) | install-rules
 	$(CXX) -o $@ $^
 
-test_workflow: $(patsubst %.cpp,$(OBJ_DIR)/%.o,test/test_workflow.cpp $(GLIA_COMMON_SOURCES))
+test_workflow: $(patsubst %.cpp,$(OBJ_DIR)/%.o,tests/unit/test_workflow.cpp $(GLIA_COMMON_SOURCES))
 	$(CXX) -o $@ $^
 
-test_core_modules: $(patsubst %.cpp,$(OBJ_DIR)/%.o,test/test_core_modules.cpp $(GLIA_COMMON_SOURCES))
+test_core_modules: $(patsubst %.cpp,$(OBJ_DIR)/%.o,tests/unit/test_core_modules.cpp $(GLIA_COMMON_SOURCES))
 	$(CXX) -o $@ $^
 
-test_tui_core: $(patsubst %.cpp,$(OBJ_DIR)/%.o,test/test_tui_core.cpp $(GLIA_COMMON_SOURCES))
+test_tui_core: $(patsubst %.cpp,$(OBJ_DIR)/%.o,tests/unit/test_tui_core.cpp $(GLIA_COMMON_SOURCES))
 	$(CXX) -o $@ $^
 
-test_tui_utils: $(patsubst %.cpp,$(OBJ_DIR)/%.o,test/test_tui_utils.cpp $(GLIA_COMMON_SOURCES))
+test_tui_utils: $(patsubst %.cpp,$(OBJ_DIR)/%.o,tests/unit/test_tui_utils.cpp $(GLIA_COMMON_SOURCES))
 	$(CXX) -o $@ $^
 
-test_remove_binaries: $(patsubst %.cpp,$(OBJ_DIR)/%.o,test/test_remove_binaries.cpp $(GLIA_COMMON_SOURCES)) | install-rules
+test_remove_binaries: $(patsubst %.cpp,$(OBJ_DIR)/%.o,tests/unit/test_remove_binaries.cpp $(GLIA_COMMON_SOURCES)) | install-rules
 	$(CXX) -o $@ $^
 
 sorrel_test: $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(SDD_TEST_SOURCES)) | install-rules
 	$(CXX) -o $@ $^
+
+sorrel_cards:
+	@mkdir -p build/sorrel_cards/cards/network build/sorrel_cards/cards/system build/sorrel_cards/facts
+	@cp tests/sdd/facts/environment.fact tests/sdd/facts/validation.fact build/sorrel_cards/facts/
+	$(CXX) -std=c++17 -Itests/sdd tests/sdd/first_sorrel_test.cpp -o build/sorrel_cards/first_sorrel_test
+	$(CXX) -std=c++17 -Itests/sdd tests/sdd/card_runner.cpp tests/sdd/cpp/util/string_utils.cpp -o build/sorrel_cards/card_runner
+	@for card in $(SORREL_CARD_NAMES); do \
+		cp tests/sdd/cards/$$card.cpp build/sorrel_cards/cards/$$card.cpp && \
+		$(CXX) -std=c++17 -Itests/sdd tests/sdd/cards/$$card.cpp tests/sdd/cpp/util/string_utils.cpp -o build/sorrel_cards/cards/$$card || exit 1; \
+	done
 
 test: VisionLintTest
 
@@ -281,6 +330,8 @@ $(OBJ_DIR)/%.o: %.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 clean:
+	rm -rf data/test_runs.csv data/src test_log_reader_file.txt
+	rm -rf build/sorrel_cards
 	rm -rf $(OBJ_DIR) visionlint VisionLintTest sorrel glia test_qtl test_rules test_workflow test_core_modules test_tui_core test_tui_utils test_remove_binaries sorrel_test
 
 -include $(DEP_FILES)

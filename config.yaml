@@ -19,3 +19,20 @@ temp_base_dir: "/tmp/quanta_glia"
 llamacpp:
   enabled: false
   url: "http://localhost:8080/completion"
+
+pruning:
+  # The archive limit of this repository: 10 years. 3653 days, as ten years can have three leap days.
+  # glia prune and scripts/pruner.py both read it, and refuse to run if it isn't a number of days.
+  age_threshold_days: 3653
+  default_strategy: "conservative"
+  archive_path: "repo_archive/"
+  # Of scripts/pruner.py, as in docs/phase_ii_implementation.md. glia prune has the same built in.
+  scoring_weights:
+    usage: 0.5
+    age: 0.2
+    redundancy: 0.2
+    ethics_risk: 0.1
+  decision_thresholds:
+    delete: 0.9
+    archive: 0.7
+    review: 0.5

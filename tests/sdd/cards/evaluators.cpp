@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <map>
 #include "../cpp/util/fact_utils.h"
+#include "../cpp/util/sandbox.h"
 
 using namespace Sorrel::Sdd::Util;
 
@@ -59,6 +60,11 @@ void citation_validator_verification_card(const std::map<std::string, std::strin
 }
 
 int main() {
+    if (!std::filesystem::is_regular_file("tests/sdd/facts/evaluators.fact")) {
+        std::cerr << "Error: tests/sdd/facts/evaluators.fact isn't here. Run this from the root of the repository." << std::endl;
+        return 1;
+    }
+    const Sandbox sandbox;
     auto facts = FactReader::readFacts("tests/sdd/facts/evaluators.fact");
     if (facts.empty()) {
         std::cerr << "Error: Could not read facts from tests/sdd/facts/evaluators.fact" << std::endl;

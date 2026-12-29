@@ -2,3 +2,38 @@ audit.ledger
 command.history
 repository_data.csv
 build/
+# Written by VisionLintTest
+data/test_runs.csv
+data/src/
+test_log_reader_file.txt
+
+# What the builds make. Update Local copies nothing that is listed here.
+.objs/
+/glia
+/sorrel
+/visionlint
+/VisionLintTest
+/sorrel_test
+/test_qtl
+/test_rules
+/test_workflow
+/test_core_modules
+/test_tui_core
+/test_tui_utils
+/test_remove_binaries
+/tests/sdd/bin/
+*.o
+*.obj
+*.exe
+__pycache__/
+*.pyc
+
+# What running glia, its scripts and its tests makes
+/state.json
+quantaglia.log
+!/scripts/app/quantaglia.log
+/workspace/
+/knowledge_base/
+/repo_cache/
+/repo_archive/
+/.pytest_cache/

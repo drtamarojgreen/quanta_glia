@@ -32,6 +32,7 @@ public:
     static std::vector<ExtractionPattern> loadExtractionPatterns(const std::string& filePath);
 
     std::string getString(const std::string& key) const;
+    bool has(const std::string& key) const;
 
 private:
     std::map<std::string, std::string> values;

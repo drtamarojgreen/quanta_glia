@@ -6,7 +6,7 @@ This document outlines the official strategies and conventions for developing, i
 
 ## 1. Testing Framework
 
-All unit tests should be written using Python's built-in `unittest` framework. It is the standard for this project, as it requires no external dependencies and is already in use in the existing test suite (see `tests/unit/test_quanta_glia.py`).
+All unit tests should be written using Python's built-in `unittest` framework. It is the standard for this project, as it requires no external dependencies and is already in use in the existing test suite (see `tests/e2e/test_quanta_glia.py`).
 
 ---
 
@@ -14,7 +14,7 @@ All unit tests should be written using Python's built-in `unittest` framework. I
 
 To maintain a clear and organized test suite, all unit tests must follow these structural conventions:
 
--   **Directory**: All unit test files must be placed in the `tests/unit/` directory.
+-   **Directory**: All unit test files must be placed in the `tests/e2e/` directory.
 -   **File Naming**: Test files should be named using the pattern `test_<module_name>.py`, where `<module_name>` corresponds to the Python module being tested.
 -   **Test Class Naming**: Within a test file, the test class should be named using the pattern `Test<ClassName>`, where `<ClassName>` is the name of the class being tested. For module-level functions, the class name can be a descriptive name like `Test<ModuleName>`.
 -   **Test Method Naming**: Each test case should be a method within the test class, and its name must start with `test_`. The rest of the name should clearly describe what the test case is verifying (e.g., `test_extract_key_info_with_valid_data`).
@@ -93,10 +93,10 @@ The entire unit test suite can be run from the root of the repository.
 
 ### Running All Unit Tests
 
-To discover and run all unit tests in the `tests/unit/` directory, use the following command:
+To discover and run all unit tests in the `tests/e2e/` directory, use the following command:
 
 ```bash
-python3 -m unittest discover tests/unit/
+python3 -m unittest discover tests/e2e/
 ```
 
 ### Test Automation Script
@@ -106,5 +106,5 @@ The `scripts/test_all.sh` script is the designated place for running all automat
 Example addition to `scripts/test_all.sh`:
 ```bash
 echo "Running unit tests..."
-python3 -m unittest discover tests/unit/
+python3 -m unittest discover tests/e2e/
 ```

@@ -81,7 +81,7 @@ To ensure transparency and traceability, all operations will be logged in a stru
 As per the `unit_testing_plan.md`, new components introduced in this phase will be accompanied by unit tests following the standard conventions:
 
 -   **Framework:** Python's built-in `unittest` framework.
--   **Location:** `tests/unit/`.
+-   **Location:** `tests/e2e/`.
 -   **Focus:** Test individual functions in isolation, such as `calculate_repo_age`, `load_config`, and the decision logic for pruning.
 -   **Mocking:** Dependencies on the filesystem will be mocked to ensure tests are hermetic and do not have side effects, addressing the concerns raised in `testing_challenges.md`.
 

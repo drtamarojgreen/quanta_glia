@@ -110,6 +110,26 @@ public:
     void moveEnd();
     const std::string& statusMessage() const;
 
+    // A selection runs from an anchor to the cursor, in bytes. Moving the cursor keeps it, so the
+    // page clears it for the keys that don't select.
+    struct Range {
+        int firstRow = 0;
+        int firstCol = 0;
+        int lastRow = 0;
+        int lastCol = 0;  // the byte after the selection, in lastRow
+    };
+    bool hasSelection() const;
+    void clearSelection();
+    void setSelection(int anchorRow, int anchorCol, int row, int col);
+    // Move the cursor as with Shift: the selection starts where the cursor was.
+    void extendSelection(int dRow, int dCol);
+    void extendSelectionHome();
+    void extendSelectionEnd();
+    Range selectionRange() const;
+    // The selected part of each line it covers.
+    std::vector<std::string> selectedLines() const;
+    bool deleteSelection();
+
     // Interactive character/line editing operations (record undo snapshots).
     void insertChar(char ch);
     void insertText(const std::string& text);
@@ -145,7 +165,10 @@ private:
         long long seconds = 0;
     };
     Agent agentShown() const;
-    std::vector<std::string> documentRows(int textW, const Style& style, bool editing, int agentCursorLine) const;
+    // Rows are padded to padTo columns, so that the whole row can be clicked and dragged over.
+    std::vector<std::string> documentRows(int textW, const Style& style, bool editing, int agentCursorLine, int padTo = 0) const;
+    std::string paintSegment(size_t lineIndex, const std::string& text, size_t segStart, size_t segLen, bool lastSegment,
+                             long long cursorAt, const std::string Theme::*textColor, const Style& style) const;
     struct Snapshot {
         std::vector<std::string> lines;
         int cursorRow = 0;
@@ -154,6 +177,7 @@ private:
 
     void pushUndo();
     void clampCursor();
+    void anchorAtCursor();
     void ensureNonEmpty();
     void refreshMetadata();
     void recomputeConflictsFromOrigins();
@@ -171,6 +195,8 @@ private:
     int m_revision = 1;
     int m_cursorRow = 0;
     int m_cursorCol = 0;
+    int m_anchorRow = -1;  // of the selection, or -1 without one
+    int m_anchorCol = 0;
     bool m_dirty = false;
     bool m_liveSync = true;
     std::string m_status;

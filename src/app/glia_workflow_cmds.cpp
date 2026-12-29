@@ -260,6 +260,46 @@ WorkflowConfig WorkflowConfig::forRepo(const RepoTarget& target) const {
     return c;
 }
 
+bool WorkflowConfig::validStageName(const std::string& name) {
+    if (name.empty() || name.size() > 40) return false;
+    for (unsigned char c : name) {
+        const bool allowed = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+        if (!allowed) return false;
+    }
+    return true;
+}
+
+std::string WorkflowConfig::problem() const {
+    if (stages.empty()) return "A template needs at least one stage";
+    std::set<std::string> seen;
+    for (const auto& st : stages) {
+        if (!validStageName(st.name)) return "Invalid stage name: " + st.name;
+        if (!validStageName(st.alias)) return "Invalid stage alias: " + st.alias;
+        if (!seen.insert(st.name).second) return "Two stages are named " + st.name;
+        auto it = templateTasks.find(st.name);
+        if (it == templateTasks.end()) continue;
+        for (const auto& text : it->second) {
+            if (trim(text).empty()) return "A task of " + st.name + " has no text";
+            const bool lines = text.find('\n') != std::string::npos || text.find('\r') != std::string::npos;
+            if (lines) return "A task of " + st.name + " has more than one line";
+        }
+    }
+    return "";
+}
+
+std::string WorkflowConfig::serialize() const {
+    std::ostringstream out;
+    out << "# glia workflow template. \"stage NAME ALIAS\" starts a stage, and \"task STAGE TEXT\" adds a task\n"
+        << "# to it. {repo}, {commit}, {branch} and {path} are filled in for a repository.\n";
+    for (const auto& st : stages) {
+        out << "stage " << st.name << (st.alias.empty() || st.alias == st.name ? "" : " " + st.alias) << "\n";
+        auto it = templateTasks.find(st.name);
+        if (it == templateTasks.end()) continue;
+        for (const auto& text : it->second) out << "task " << st.name << " " << trim(text) << "\n";
+    }
+    return out.str();
+}
+
 // ============================================================= document ===
 WorkflowDocument WorkflowDocument::fromTemplate(const WorkflowConfig& cfg) {
     WorkflowDocument d;
@@ -635,6 +675,64 @@ bool RepoTemplates::load(const std::string& name, WorkflowConfig& out, std::stri
     }
     error = "Unknown template: " + name;
     return false;
+}
+
+bool RepoTemplates::validName(const std::string& name) {
+    const bool valid = validTemplateName(name) && name.size() <= 64;
+    return valid;
+}
+
+std::string RepoTemplates::filePath(const std::string& name) {
+    const std::string path = (fs::path(GliaPaths::templateDir()) / (name + ".conf")).string();
+    return path;
+}
+
+bool RepoTemplates::hasFile(const std::string& name) {
+    std::error_code ec;
+    const bool found = validTemplateName(name) && fs::is_regular_file(filePath(name), ec);
+    return found;
+}
+
+bool RepoTemplates::save(const std::string& name, const WorkflowConfig& cfg, std::string& error) {
+    if (!validTemplateName(name)) {
+        error = "Invalid template name: " + name;
+        return false;
+    }
+    error = cfg.problem();
+    if (!error.empty()) return false;
+    std::error_code ec;
+    fs::create_directories(GliaPaths::templateDir(), ec);
+    const fs::path target = filePath(name);
+    const fs::path temporary = target.string() + ".tmp";
+    {
+        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+        out << cfg.serialize();
+        if (!out.good()) {
+            error = "Unable to write " + temporary.string();
+            return false;
+        }
+    }
+    fs::rename(temporary, target, ec);
+    if (ec) {
+        error = "Unable to save " + target.string() + ": " + ec.message();
+        fs::remove(temporary, ec);
+        return false;
+    }
+    return true;
+}
+
+bool RepoTemplates::removeFile(const std::string& name, std::string& error) {
+    if (!hasFile(name)) {
+        error = "No file for the template " + name;
+        return false;
+    }
+    std::error_code ec;
+    fs::remove(filePath(name), ec);
+    if (ec) {
+        error = "Unable to remove " + filePath(name) + ": " + ec.message();
+        return false;
+    }
+    return true;
 }
 
 std::vector<std::string> RepoTemplates::listsFor(const std::string& repo) {

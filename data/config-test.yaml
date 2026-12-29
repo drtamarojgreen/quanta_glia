@@ -1,0 +1,3 @@
+# Configuration for VisionLintTest (tests/unit/test_helpers.cpp). Runs made by the tests go here,
+# apart from visionlint's own runs in config.yaml's temp_base_dir.
+temp_base_dir: "/tmp/visionlint_test_runs"

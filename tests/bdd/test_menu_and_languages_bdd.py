@@ -18,10 +18,13 @@ ENTRY = re.compile(r'^\{"((?:[^"\\]|\\.)*)", "((?:[^"\\]|\\.)*)"\},$', re.M)
 MENUS = [
     ("File", [("B", "Browse...", "Browse Files"), ("O", "Load...", "Load Configuration"),
               ("W", "Save", "Save Configuration"), ("F", "Save As...", "Save Configuration"),
-              ("U", "Plugins...", "No plugins are installed"), ("X", "Clear...", "- Clear Configuration")]),
+              ("U", "Plugins...", "No plugins are installed"), ("X", "Clear...", "- Clear Configuration"),
+              ("Q", "Quit", "Leave glia")]),
     ("Work", [("1", "Dashboard", "Getting started"), ("0", "Plan", "Shared Planning Editor"),
+              ("J", "Taskbox", "Timeline"), ("Z", "Workflows", "Workflow Template: workflow"),
               ("2", "Workspace", "Workspace Nodes Status"), ("C", "Container", "Container Workspace"),
-              ("9", "Diff", "Side-by-Side Diff Viewer")]),
+              ("9", "Diff", "Side-by-Side Diff Viewer"),
+              ("$", "Sips", "Completed Sips"), ("@", "VisionLint", "VisionLint Results")]),
     ("Monitor", [("A", "Analytics", "System Health & Performance"), ("!", "Alerts", "Threshold Alerts"),
                  ("3", "Notifications", "Notifications History"), ("4", "Audit Trail", "Session Audit Trail"),
                  ("8", "History", "Command History Search"), ("*", "Benchmarks", "System Benchmarks")]),
@@ -77,7 +80,8 @@ def test_each_group_has_a_drop_down_of_its_own(open_terminal, title, items):
 
 
 def test_no_key_is_in_two_menus():
-    keys = [key for key, _, _ in ITEMS] + ["M", "K"]
+    # Quit is in the File menu and the Session menu, and does the same in both.
+    keys = [key for key, _, _ in ITEMS if key != "Q"] + ["Q", "M", "K"]
     assert len(keys) == len(set(keys))
 
 
@@ -197,7 +201,9 @@ def test_a_catalog_has_every_text_with_its_positions(code):
 
 def test_every_marked_text_is_in_the_catalogs():
     english = catalog("en")
-    sources = [REPO_ROOT / "src/app/status_cmd.cpp", REPO_ROOT / "src/app/status_actions.cpp", *(REPO_ROOT / "src/app/tui").glob("*.cpp")]
+    sources = [REPO_ROOT / "src/app/status_cmd.cpp", REPO_ROOT / "src/app/status_actions.cpp", REPO_ROOT / "src/app/status_tasks.cpp",
+               REPO_ROOT / "src/app/status_work.cpp",
+               *(REPO_ROOT / "src/app/tui").glob("*.cpp")]
     for source in sources:
         text = source.read_text()
         marked = re.findall(r'\b(?:tr|mark)\(\s*"((?:[^"\\]|\\.)*)"', text)

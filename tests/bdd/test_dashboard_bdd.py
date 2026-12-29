@@ -509,3 +509,28 @@ def test_phase5_config_keymap_remaps_dashboard_action(home):
     out = dashboard(home, "Z", "W")
     assert "Workspace Nodes Status" in out
     assert "Theme: high-contrast" in out
+
+
+def test_a_task_past_its_time_frame_is_notified_and_marked(home):
+    import time
+    now = int(time.time()) // 60
+    folder = home / ".glia" / "workflow"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "taskbox.tasks").write_text(
+        "unit\tminutes\n"
+        f"task\t1\t0\t{now - 30}\t{now - 20}\t\tRun the tests\n"
+        f"task\t2\t1\t{now - 30}\t{now - 20}\t\tBuild it\n"
+        f"task\t3\t0\t{now}\t{now + 60}\t\tShip it\n")
+    out = dashboard(home, "3", "J", "q")
+    assert 'Task 1 is over its time: "Run the tests"' in out
+    assert "Task 2 is over" not in out and "Task 3 is over" not in out
+    assert re.search(r"Run the tests.*over (19|20|21)m", out)
+
+
+def test_workflow_tasks_go_to_the_taskbox_once(home):
+    out = dashboard(home, "Z", "tpl:feature", "totaskbox:dev", "totaskbox:test:1", "totaskbox:dev", "q", "J", "q")
+    assert "Added 2 tasks of feature/development to the Taskbox" in out
+    assert 'Added "Add tests covering the feature" of feature/test to the Taskbox' in out
+    assert "Those tasks are in the Taskbox already" in out
+    tasks = (home / ".glia" / "workflow" / "taskbox.tasks").read_text()
+    assert tasks.count("workflow feature/development") == 2 and tasks.count("workflow feature/test") == 1

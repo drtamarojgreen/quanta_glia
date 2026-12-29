@@ -87,7 +87,7 @@ void qprocess_verification() {
     file << "print('empirical_success')\n";
     file.close();
 
-    std::string cmd = "python3 " + scriptPath.string();
+    std::string cmd = "python3 \"" + scriptPath.string() + "\"";
     std::string output;
     FILE* pipe = popen(cmd.c_str(), "r");
     if (pipe) {

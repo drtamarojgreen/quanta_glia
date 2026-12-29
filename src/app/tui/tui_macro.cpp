@@ -1,4 +1,5 @@
 #include "tui_macro.h"
+#include "tui_screen.h"
 #include "../../util/string_utils.h"
 #include "../../util/unicode.h"
 #include <algorithm>
@@ -80,10 +81,18 @@ bool allowed(const MacroStep& step, const std::string& panelKeys) {
     if (inPlan != editsPlan) return false;
     // A macro can't record or play one.
     if (step.kind == Kind::Input && step.place == "Glia" && (step.value == "m" || step.value == "M")) return false;
-    if (step.kind == Kind::Click) return glia::util::startsWith(step.value, "line:");
+    if (step.kind == Kind::Click) {
+        // A line of the plan, or a selection dragged from one line to another.
+        const auto drag = parseDrag(step.value);
+        const bool lines = drag && glia::util::startsWith(drag->from, "line:") &&
+                           (drag->to.empty() || glia::util::startsWith(drag->to, "line:"));
+        return lines || glia::util::startsWith(step.value, "line:");
+    }
     if (step.kind != Kind::Key) return true;
     const std::vector<std::string> keys = {"enter", "backspace", "delete", "left", "right", "up", "down",
-                                           "home", "end", "save", "undo", "redo", "leave"};
+                                           "home", "end", "save", "undo", "redo", "leave",
+                                           "select-left", "select-right", "select-up", "select-down",
+                                           "select-home", "select-end"};
     const bool known = std::find(keys.begin(), keys.end(), step.value) != keys.end();
     return known && step.number >= 1;
 }

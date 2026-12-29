@@ -18,7 +18,7 @@ from pathlib import Path
 # Add project root to the Python path to allow for absolute imports
 project_root = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(project_root))
-from scripts.utils import load_config
+from scripts.utils import is_on, load_config
 
 # Setup logging
 logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')
@@ -166,7 +166,7 @@ def connect_to_llm() -> "LLMClient":
     if config_data and 'llamacpp' in config_data:
         llamacpp_config = config_data['llamacpp']
         url = llamacpp_config.get("url", "http://127.0.0.1:8080/completion")
-        enabled = llamacpp_config.get("enabled", False)
+        enabled = is_on(llamacpp_config.get("enabled", False))
     else:
         logging.warning("llamacpp section not found in config.yaml. Using defaults.")
         url = "http://127.0.0.1:8080/completion"

@@ -377,41 +377,36 @@
     <reason>Normal code: a small accessor or helper with a real caller, and no logic to add.</reason>
   </bypass>
 
-  <!-- src/vision/analyze_lines.cpp -->
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/vision/analyze_lines.cpp" contains="[](char ch1, char ch2) {">
-    <reason>Normal code: a branch that returns a real result. The rule matched the `{ return ...; }` block, not a stub.</reason>
-  </bypass>
-
   <!-- src/vision/produce_resolutions.cpp -->
   <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="src/vision/produce_resolutions.cpp" contains="if (match.size() &gt; 1) {">
     <reason>Normal code: a branch that returns a real result. The rule matched the `{ return ...; }` block, not a stub.</reason>
   </bypass>
 
-  <!-- test/test_core_modules.cpp -->
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="test/test_core_modules.cpp" contains="std::string text() const { return m_out.str(); }">
+  <!-- tests/unit/test_core_modules.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/unit/test_core_modules.cpp" contains="std::string text() const { return m_out.str(); }">
     <reason>Test code: a helper or a small program used as test input.</reason>
   </bypass>
 
-  <!-- test/test_environment.cpp -->
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="test/test_environment.cpp" contains="const std::string mainContent = &quot;int main(){return 0;}\n&quot;;">
+  <!-- tests/unit/test_environment.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/unit/test_environment.cpp" contains="const std::string mainContent = &quot;int main(){return 0;}\n&quot;;">
     <reason>Test code: a helper or a small program used as test input.</reason>
   </bypass>
 
-  <!-- test/test_integration.cpp -->
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="test/test_integration.cpp" contains="const std::string initialMainContent = &quot;int main() { return 0; }\n&quot;;">
+  <!-- tests/unit/test_integration.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/unit/test_integration.cpp" contains="const std::string initialMainContent = &quot;int main() { return 0; }\n&quot;;">
     <reason>Test code: a helper or a small program used as test input.</reason>
   </bypass>
 
-  <!-- test/test_try_alternatives.cpp -->
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="test/test_try_alternatives.cpp" contains="const std::string mainContent = &quot;int main(){return 0;}\n&quot;;">
+  <!-- tests/unit/test_try_alternatives.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/unit/test_try_alternatives.cpp" contains="const std::string mainContent = &quot;int main(){return 0;}\n&quot;;">
     <reason>Test code: a helper or a small program used as test input.</reason>
   </bypass>
 
-  <!-- test/test_workflow.cpp -->
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="test/test_workflow.cpp" contains="static WorkflowDocument loadDoc() {">
+  <!-- tests/unit/test_workflow.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/unit/test_workflow.cpp" contains="static WorkflowDocument loadDoc() {">
     <reason>Test code: a helper or a small program used as test input.</reason>
   </bypass>
-  <bypass rule="boilerplate|skeletal|placeholder|stub" file="test/test_workflow.cpp" contains="// Neither is a non-repo directory, while an empty placeholder is cloned into.">
+  <bypass rule="boilerplate|skeletal|placeholder|stub" file="tests/unit/test_workflow.cpp" contains="// Neither is a non-repo directory, while an empty placeholder is cloned into.">
     <reason>Ordinary English: the word doesn't mark unfinished code here.</reason>
   </bypass>
 
@@ -496,39 +491,28 @@
     <reason>Test code: a helper or a small program used as test input.</reason>
   </bypass>
 
-  <!-- tests/sorrel/first_sorrel_test.cpp -->
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/sorrel/first_sorrel_test.cpp" contains="{">
+  <!-- tests/sdd/first_sorrel_test.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/sdd/first_sorrel_test.cpp" contains="{">
     <reason>Test code: a helper or a small program used as test input.</reason>
   </bypass>
 
-  <!-- tests/sorrel/sdd/card_runner.cpp -->
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/sorrel/sdd/card_runner.cpp" contains="if (!pipe) {">
+  <!-- tests/sdd/card_runner.cpp -->
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/sdd/card_runner.cpp" contains="if (!pipe) {">
     <reason>Test code: a helper or a small program used as test input.</reason>
   </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/sorrel/sdd/card_runner.cpp" contains="if (fs::exists(executable_parent_path) &amp;&amp; fs::is_directory(executable_parent_path)) {">
-    <reason>Test code: a helper or a small program used as test input.</reason>
-  </bypass>
-
-  <!-- tests/sorrel/sorrel_cli_invocation_sip.cpp -->
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/sorrel/sorrel_cli_invocation_sip.cpp" contains="if (fs::exists(current_path / &quot;sdd&quot;) &amp;&amp; fs::is_directory(current_path / &quot;sdd&quot;)) {">
+  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/sdd/card_runner.cpp" contains="if (fs::exists(executable_parent_path) &amp;&amp; fs::is_directory(executable_parent_path)) {">
     <reason>Test code: a helper or a small program used as test input.</reason>
   </bypass>
 
-  <!-- tests/sorrel/sorrel_create_file_sip.cpp -->
-  <bypass rule="Raw Pointer Management" file="tests/sorrel/sorrel_create_file_sip.cpp" contains="// We don&apos;t delete it here, as cleanup is a separate question/sip.">
-    <reason>Ordinary English: the word is prose or a string, not a `new` or `delete` expression.</reason>
-  </bypass>
-  <bypass rule="\{\s*return\s*[^;]*;\s*\}" file="tests/sorrel/sorrel_create_file_sip.cpp" contains="{">
-    <reason>Test code: a helper or a small program used as test input.</reason>
-  </bypass>
 
-  <!-- tests/unit/test_quanta_glia.py -->
-  <bypass rule="Raw Pointer Management" file="tests/unit/test_quanta_glia.py" contains="(dir_to_prune / &quot;file.txt&quot;).write_text(&quot;delete me&quot;)">
+
+  <!-- tests/e2e/test_quanta_glia.py -->
+  <bypass rule="Raw Pointer Management" file="tests/e2e/test_quanta_glia.py" contains="(dir_to_prune / &quot;file.txt&quot;).write_text(&quot;delete me&quot;)">
     <reason>Ordinary English: the word is prose or a string, not a `new` or `delete` expression.</reason>
   </bypass>
 
-  <!-- tests/unit/test_research_integration.py -->
-  <bypass rule="Magic Prototype Placeholder" file="tests/unit/test_research_integration.py" contains="answer = &apos;{&quot;user_id&quot;: 123, &quot;user_name&quot;: &quot;test&quot;}&apos;">
+  <!-- tests/e2e/test_research_integration.py -->
+  <bypass rule="Magic Prototype Placeholder" file="tests/e2e/test_research_integration.py" contains="answer = &apos;{&quot;user_id&quot;: 123, &quot;user_name&quot;: &quot;test&quot;}&apos;">
     <reason>Test or sample data, where the literal value doesn't matter.</reason>
   </bypass>
 </bypasses>

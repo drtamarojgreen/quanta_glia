@@ -87,8 +87,9 @@ int pageRowsFor(const Size& size) {
     return std::max(1, rows);
 }
 
-constexpr char kMouseOn[] = "\033[?1000h\033[?1006h";
-constexpr char kMouseOff[] = "\033[?1006l\033[?1000l";
+// Button-event tracking (1002) reports moves only while a button is down, for dragging.
+constexpr char kMouseOn[] = "\033[?1000h\033[?1002h\033[?1006h";
+constexpr char kMouseOff[] = "\033[?1006l\033[?1002l\033[?1000l";
 
 #ifdef _WIN32
 bool findTerminal() {
@@ -135,7 +136,14 @@ void translateWinKey(const KEY_EVENT_RECORD& key) {
     const bool ctrl = (key.dwControlKeyState & (LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED)) != 0;
     const bool alt = (key.dwControlKeyState & (LEFT_ALT_PRESSED | RIGHT_ALT_PRESSED)) != 0;
     std::string seq;
-    if (vk == VK_UP) seq = "\033[A";
+    const bool arrow = vk == VK_UP || vk == VK_DOWN || vk == VK_RIGHT || vk == VK_LEFT || vk == VK_HOME || vk == VK_END;
+    if (shift && arrow) {
+        const char last = vk == VK_UP ? 'A' : vk == VK_DOWN ? 'B' : vk == VK_RIGHT ? 'C' : vk == VK_LEFT ? 'D' : vk == VK_HOME ? 'H' : 'F';
+        seq = std::string("\033[1;2") + last;
+    }
+    else if (vk == VK_APPS) seq = "\033[29~";
+    else if (vk == VK_F10 && shift) seq = "\033[21;2~";
+    else if (vk == VK_UP) seq = "\033[A";
     else if (vk == VK_DOWN) seq = "\033[B";
     else if (vk == VK_RIGHT) seq = "\033[C";
     else if (vk == VK_LEFT) seq = "\033[D";
@@ -220,11 +228,16 @@ bool pumpWinInput(int timeoutMs) {
                     const int btn = delta > 0 ? 64 : 65;
                     enqueueWinText("\033[<" + std::to_string(btn) + ";" + std::to_string(col) + ";" + std::to_string(row) + "M");
                 } else if (mouse.dwEventFlags == 0 || mouse.dwEventFlags == MOUSE_MOVED || mouse.dwEventFlags == DOUBLE_CLICK) {
+                    // The same reports as a terminal's: a press, moves while it is down, and a release.
                     const bool wasDown = (winPrevButtons & FROM_LEFT_1ST_BUTTON_PRESSED) != 0;
                     const bool isDown = (mouse.dwButtonState & FROM_LEFT_1ST_BUTTON_PRESSED) != 0;
-                    if (wasDown && !isDown) {
-                        enqueueWinText("\033[<0;" + std::to_string(col) + ";" + std::to_string(row) + "m");
-                    }
+                    const bool rightWasDown = (winPrevButtons & RIGHTMOST_BUTTON_PRESSED) != 0;
+                    const bool rightIsDown = (mouse.dwButtonState & RIGHTMOST_BUTTON_PRESSED) != 0;
+                    const std::string at = std::to_string(col) + ";" + std::to_string(row);
+                    if (!wasDown && isDown) enqueueWinText("\033[<0;" + at + "M");
+                    else if (wasDown && isDown && mouse.dwEventFlags == MOUSE_MOVED) enqueueWinText("\033[<32;" + at + "M");
+                    else if (wasDown && !isDown) enqueueWinText("\033[<0;" + at + "m");
+                    if (rightWasDown && !rightIsDown) enqueueWinText("\033[<2;" + at + "m");
                     winPrevButtons = mouse.dwButtonState;
                 }
             }
@@ -448,7 +461,9 @@ int RawTerminal::depth = 0;
 enum class Key {
     Other, Idle, End, Interrupt, Text, Enter, Backspace, Escape, Tab, BackTab,
     Home, EndOfLine, Delete, EraseLine, Left, Right, Up, Down, PageUp, PageDown, WheelUp, WheelDown, Click,
-    Save, Undo, Redo, Menu, Browse, ShowAll
+    Save, Undo, Redo, Menu, Browse, ShowAll,
+    Press, Motion, RightClick, Context,  // the left button goes down, moves while down; the right is let go; Shift+F10
+    SelectLeft, SelectRight, SelectUp, SelectDown, SelectHome, SelectEnd
 };
 
 struct Event {
@@ -467,9 +482,19 @@ Event decodeSequence(const std::string& sequence) {
         --event.column;
         // Acting on the release means no mouse report is left over to be read as text.
         if (button == 0 && last == 'm') event.key = Key::Click;
+        else if (button == 0 && last == 'M') event.key = Key::Press;
+        else if (button == 32 && last == 'M') event.key = Key::Motion;
+        else if (button == 2 && last == 'm') event.key = Key::RightClick;
         else if (button == 64) event.key = Key::WheelUp;
         else if (button == 65) event.key = Key::WheelDown;
     }
+    else if (sequence == "1;2A") event.key = Key::SelectUp;
+    else if (sequence == "1;2B") event.key = Key::SelectDown;
+    else if (sequence == "1;2C") event.key = Key::SelectRight;
+    else if (sequence == "1;2D") event.key = Key::SelectLeft;
+    else if (sequence == "1;2H") event.key = Key::SelectHome;
+    else if (sequence == "1;2F") event.key = Key::SelectEnd;
+    else if (sequence == "29~" || sequence == "21;2~") event.key = Key::Context;  // the Menu key, and Shift+F10
     else if (sequence == "A") event.key = Key::Up;
     else if (sequence == "B") event.key = Key::Down;
     else if (sequence == "C") event.key = Key::Right;
@@ -628,6 +653,66 @@ const std::string kCursorMark(1, kCursor);
 std::string link(const std::string& input, const std::string& help, const std::string& label) {
     const std::string hidden = kOpen + input + kHelp + help + kLabel;
     return hidden + label + kClose;
+}
+
+// drag:FROM_OFFSET:TO_OFFSET:COLUMNS:ROWS:LENGTH:FROMTO, where LENGTH is that of FROM, so that
+// the inputs can hold anything.
+std::string dragInput(const DragInput& drag) {
+    const std::string text = kDragPrefix + std::to_string(drag.fromOffset) + ":" + std::to_string(drag.toOffset) + ":" +
+                             std::to_string(drag.columns) + ":" + std::to_string(drag.rows) + ":" +
+                             std::to_string(drag.from.size()) + ":" + drag.from + drag.to;
+    return text;
+}
+
+namespace {
+// Reads the numbers before the text, which are separated by colons.
+bool readNumbers(const std::string& text, size_t count, std::vector<long long>& numbers, size_t& rest) {
+    size_t at = 0;
+    numbers.clear();
+    while (numbers.size() < count) {
+        const size_t colon = text.find(':', at);
+        if (colon == std::string::npos || colon == at || colon - at > 9) return false;
+        const std::string digits = text.substr(at, colon - at);
+        const size_t first = digits[0] == '-' ? 1 : 0;
+        if (first == digits.size() || digits.find_first_not_of("0123456789", first) != std::string::npos) return false;
+        numbers.push_back(std::stoll(digits));
+        at = colon + 1;
+    }
+    rest = at;
+    return true;
+}
+}
+
+std::optional<DragInput> parseDrag(const std::string& input) {
+    if (!glia::util::startsWith(input, kDragPrefix)) return std::nullopt;
+    const std::string text = input.substr(kDragPrefix.size());
+    std::vector<long long> numbers;
+    size_t rest = 0;
+    const bool read = readNumbers(text, 5, numbers, rest) && numbers[4] >= 0 && rest + static_cast<size_t>(numbers[4]) <= text.size();
+    if (!read) return std::nullopt;
+    DragInput drag;
+    drag.fromOffset = static_cast<int>(numbers[0]);
+    drag.toOffset = static_cast<int>(numbers[1]);
+    drag.columns = static_cast<int>(numbers[2]);
+    drag.rows = static_cast<int>(numbers[3]);
+    drag.from = text.substr(rest, static_cast<size_t>(numbers[4]));
+    drag.to = text.substr(rest + static_cast<size_t>(numbers[4]));
+    return drag;
+}
+
+std::string contextInput(const ContextInput& context) {
+    const std::string text = kContextPrefix + std::to_string(context.offset) + ":" + context.input;
+    return text;
+}
+
+std::optional<ContextInput> parseContext(const std::string& input) {
+    if (!glia::util::startsWith(input, kContextPrefix)) return std::nullopt;
+    const std::string text = input.substr(kContextPrefix.size());
+    std::vector<long long> numbers;
+    size_t rest = 0;
+    if (!readNumbers(text, 1, numbers, rest)) return std::nullopt;
+    ContextInput context{text.substr(rest), static_cast<int>(numbers[0])};
+    return context;
 }
 
 int displayWidth(const std::string& text) {
@@ -869,6 +954,39 @@ bool Screen::asksForMenu(int key, int row, int column) {
     if (!hit || !glia::util::startsWith(hit->input, kMenuLink)) return false;
     m_menuGroup = std::atoi(hit->input.c_str() + kMenuLink.size());
     return true;
+}
+
+const std::optional<DragInput>& Screen::dragging() const {
+    const std::optional<DragInput>& drag = m_dragging;
+    return drag;
+}
+
+bool Screen::listed(const std::vector<std::string>& starts, const std::string& input) {
+    for (const auto& start : starts) {
+        if (start != "*" && !start.empty() && glia::util::startsWith(input, start)) return true;
+    }
+    return false;
+}
+
+void Screen::pressAt(int row, int column) {
+    m_press.reset();
+    m_dragging.reset();
+    if (m_menu.isOpen() || m_frame.popup || m_modal != Modal::None) return;
+    const Hit* hit = hitAt(row, column);
+    if (hit && listed(m_frame.draggable, hit->input)) m_press = Press{row, column, hit->input, std::max(0, column - hit->first)};
+}
+
+DragInput Screen::dragTo(const Press& press, int row, int column) const {
+    DragInput drag;
+    drag.from = press.input;
+    drag.fromOffset = press.offset;
+    drag.columns = column - press.column;
+    drag.rows = row - press.row;
+    if (const Hit* hit = hitAt(row, column)) {
+        drag.to = hit->input;
+        drag.toOffset = std::max(0, column - hit->first);
+    }
+    return drag;
 }
 
 bool Screen::onField() const {
@@ -1549,6 +1667,8 @@ std::string Screen::read(const std::string& prompt, const std::function<void()>&
     Size size = terminalSize();
     selection = Selection::Entered;
     clickedOffset = -1;
+    m_press.reset();
+    m_dragging.reset();
     m_menu.close();
     if (m_menuPending && !m_frame.popup) m_menu.open(m_frame.nav, m_menuGroup);
     m_menuPending = false;
@@ -1568,6 +1688,49 @@ std::string Screen::read(const std::string& prompt, const std::function<void()>&
             if (!changed && !idleUpdated) continue;
             draw(prompt, typed);
             continue;
+        }
+        const bool mouse = event.key == Key::Press || event.key == Key::Motion || event.key == Key::Click;
+        if (!mouse) {
+            m_press.reset();
+            m_dragging.reset();
+        }
+        if (event.key == Key::Press) {
+            pressAt(event.row, event.column);
+            continue;
+        }
+        if (event.key == Key::Motion) {
+            if (!m_press) continue;
+            m_dragging = dragTo(*m_press, event.row, event.column);
+            if (resized) resized();  // so that the page can show where it would go
+            if (!moreToRead()) draw(prompt, typed);
+            continue;
+        }
+        if (event.key == Key::Click && m_press) {
+            const Press press = *m_press;
+            m_press.reset();
+            m_dragging.reset();
+            if (event.row != press.row || event.column != press.column) {
+                // The highlight stays where it was, so that it isn't taken for what was dragged over.
+                selection = Selection::Clicked;
+                clickedOffset = press.offset;
+                return dragInput(dragTo(press, event.row, event.column));
+            }
+        }
+        if ((event.key == Key::RightClick || event.key == Key::Context) && !m_menu.isOpen() && !m_frame.popup &&
+            m_modal == Modal::None && !m_frame.contextual.empty()) {
+            ContextInput context;
+            if (event.key == Key::RightClick) {
+                const Hit* hit = hitAt(event.row, event.column);
+                if (hit && listed(m_frame.contextual, hit->input)) context = {hit->input, std::max(0, event.column - hit->first)};
+            } else if (focused() && listed(m_frame.contextual, focus)) {
+                context.input = focus;
+            }
+            const bool anywhere = std::find(m_frame.contextual.begin(), m_frame.contextual.end(), "*") != m_frame.contextual.end();
+            if (context.input.empty() && !anywhere) continue;
+            selection = Selection::Clicked;
+            clickedOffset = context.offset;
+            if (!context.input.empty()) focus = context.input;
+            return contextInput(context);
         }
         if (m_menu.isOpen() && event.key != Key::End && event.key != Key::Interrupt) {
             const NavItem* picked = nullptr;
@@ -1871,7 +2034,10 @@ std::string Screen::editDocument(const std::string& help,
     } named[] = {{"enter", DocKeyKind::Enter}, {"backspace", DocKeyKind::Backspace}, {"delete", DocKeyKind::Delete},
                  {"left", DocKeyKind::Left}, {"right", DocKeyKind::Right}, {"up", DocKeyKind::Up}, {"down", DocKeyKind::Down},
                  {"home", DocKeyKind::Home}, {"end", DocKeyKind::EndOfLine}, {"save", DocKeyKind::Save},
-                 {"undo", DocKeyKind::Undo}, {"redo", DocKeyKind::Redo}};
+                 {"undo", DocKeyKind::Undo}, {"redo", DocKeyKind::Redo},
+                 {"select-left", DocKeyKind::SelectLeft}, {"select-right", DocKeyKind::SelectRight},
+                 {"select-up", DocKeyKind::SelectUp}, {"select-down", DocKeyKind::SelectDown},
+                 {"select-home", DocKeyKind::SelectHome}, {"select-end", DocKeyKind::SelectEnd}};
     const auto leave = [&] {
         record({StepKind::Key, Macro::kDocument, "leave", 1});
     };
@@ -1889,6 +2055,11 @@ std::string Screen::editDocument(const std::string& help,
                 key.kind = DocKeyKind::Click;
                 key.clickedInput = step->value;
                 key.clickedOffset = step->number;
+                if (const auto drag = parseDrag(step->value)) {
+                    key.kind = DocKeyKind::Drag;
+                    key.drag = *drag;
+                    key.clickedInput.clear();
+                }
                 if (!onKey(key)) done = true;
             } else if (step->kind == StepKind::Type) {
                 const std::string typed = step->value;
@@ -1957,6 +2128,46 @@ std::string Screen::editDocument(const std::string& help,
             scroll() += kWheelLines;
             continue;
         }
+        if (event.key != Key::Press && event.key != Key::Motion && event.key != Key::Click) {
+            m_press.reset();
+            m_dragging.reset();
+        }
+        if (event.key == Key::Press) {
+            pressAt(event.row, event.column);
+            redraw = false;
+            continue;
+        }
+        if (event.key == Key::Motion || (event.key == Key::Click && m_press &&
+                                         (event.row != m_press->row || event.column != m_press->column))) {
+            if (!m_press) {
+                redraw = false;
+                continue;
+            }
+            DocKey dk;
+            dk.kind = DocKeyKind::Drag;
+            dk.drag = dragTo(*m_press, event.row, event.column);
+            dk.live = event.key == Key::Motion;
+            m_dragging = dk.drag;
+            if (!dk.live) {
+                m_press.reset();
+                m_dragging.reset();
+                record({StepKind::Click, Macro::kDocument, dragInput(dk.drag), -1});
+            }
+            if (!onKey(dk)) done = true;
+            continue;
+        }
+        m_press.reset();
+        if (event.key == Key::RightClick || event.key == Key::Context) {
+            DocKey dk;
+            dk.kind = DocKeyKind::Context;
+            const Hit* hit = event.key == Key::RightClick ? hitAt(event.row, event.column) : nullptr;
+            if (hit && listed(m_frame.contextual, hit->input)) {
+                dk.clickedInput = hit->input;
+                dk.clickedOffset = std::max(0, event.column - hit->first);
+            }
+            if (!onKey(dk)) done = true;
+            continue;
+        }
         if (event.key == Key::Click) {
             const Hit* hit = hitAt(event.row, event.column);
             if (hit && glia::util::startsWith(hit->input, "nav:")) {
@@ -1999,6 +2210,12 @@ std::string Screen::editDocument(const std::string& help,
             case Key::Save: dk.kind = DocKeyKind::Save; break;
             case Key::Undo: dk.kind = DocKeyKind::Undo; break;
             case Key::Redo: dk.kind = DocKeyKind::Redo; break;
+            case Key::SelectLeft: dk.kind = DocKeyKind::SelectLeft; break;
+            case Key::SelectRight: dk.kind = DocKeyKind::SelectRight; break;
+            case Key::SelectUp: dk.kind = DocKeyKind::SelectUp; break;
+            case Key::SelectDown: dk.kind = DocKeyKind::SelectDown; break;
+            case Key::SelectHome: dk.kind = DocKeyKind::SelectHome; break;
+            case Key::SelectEnd: dk.kind = DocKeyKind::SelectEnd; break;
             default: dispatch = false; break;
         }
         if (dispatch) {

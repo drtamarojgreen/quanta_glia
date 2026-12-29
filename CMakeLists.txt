@@ -26,20 +26,25 @@ target_include_directories(visionlint PRIVATE include)
 
 add_executable(VisionLintTest
     ${VISION_SOURCES}
-    test/test_analyze_lines.cpp
-    test/test_environment.cpp
-    test/test_log_reader.cpp
-    test/test_main.cpp
-    test/test_produce_resolutions.cpp
-    test/test_try_alternatives.cpp
-    test/test_integration.cpp
-    test/test_sample_logs.cpp
-    test/test_helpers.cpp
+    tests/unit/test_analyze_lines.cpp
+    tests/unit/test_environment.cpp
+    tests/unit/test_log_reader.cpp
+    tests/unit/test_main.cpp
+    tests/unit/test_produce_resolutions.cpp
+    tests/unit/test_try_alternatives.cpp
+    tests/unit/test_integration.cpp
+    tests/unit/test_sample_logs.cpp
+    tests/unit/test_helpers.cpp
 )
 target_include_directories(VisionLintTest PRIVATE include)
 
 set(SOURCES
     src/app/main.cpp
+    src/app/sips_cmd.cpp
+    src/app/sip_cmd.cpp
+    src/util/sip_clock.cpp
+    src/util/timed_run.cpp
+    src/util/sip_ledger.cpp
     src/app/command.cpp
     src/app/lifecycle.cpp
     src/app/about.cpp
@@ -63,6 +68,16 @@ set(SOURCES
     src/app/tui/tui_configuration.cpp
     src/app/tui/tui_browser.cpp
     src/app/status_actions.cpp
+    src/app/tui/tui_taskbox.cpp
+    src/app/tui/tui_workflows.cpp
+    src/app/status_tasks.cpp
+    src/app/status_work.cpp
+    src/app/glia_update_cmd.cpp
+    src/app/glia_remove_binaries_cmd.cpp
+    src/app/tui/tui_sips.cpp
+    src/app/tui/tui_visionlint.cpp
+    src/util/programs.cpp
+    src/util/local_update.cpp
     src/app/annotate_cmd.cpp
     src/app/audit_cmd.cpp
     src/app/config_cmd.cpp
@@ -139,6 +154,15 @@ set(GLIA_SOURCES_NO_MAIN
     src/app/tui/tui_configuration.cpp
     src/app/tui/tui_browser.cpp
     src/app/status_actions.cpp
+    src/app/tui/tui_taskbox.cpp
+    src/app/tui/tui_workflows.cpp
+    src/app/status_tasks.cpp
+    src/app/status_work.cpp
+    src/app/glia_update_cmd.cpp
+    src/app/tui/tui_sips.cpp
+    src/app/tui/tui_visionlint.cpp
+    src/util/programs.cpp
+    src/util/local_update.cpp
     src/app/audit_cmd.cpp
     src/app/config_cmd.cpp
     src/app/annotate_cmd.cpp
@@ -170,10 +194,10 @@ set(GLIA_SOURCES
 add_executable(sorrel ${SOURCES})
 target_include_directories(sorrel PRIVATE src)
 
-add_executable(test_qtl test/test_qtl.cpp ${GLIA_SOURCES_NO_MAIN})
+add_executable(test_qtl tests/unit/test_qtl.cpp ${GLIA_SOURCES_NO_MAIN})
 target_include_directories(test_qtl PRIVATE src)
 
-add_executable(test_rules test/test_rules.cpp ${GLIA_SOURCES_NO_MAIN})
+add_executable(test_rules tests/unit/test_rules.cpp ${GLIA_SOURCES_NO_MAIN})
 target_include_directories(test_rules PRIVATE src)
 
 # Installs data/rules.xml to $GLIA_HOME (default ~/.glia), where glia reads it.
@@ -182,35 +206,36 @@ add_custom_target(install_rules ALL
     VERBATIM)
 
 add_executable(glia ${GLIA_SOURCES})
-add_dependencies(glia install_rules)
+# The Sips and VisionLint panels run sorrel and visionlint, which are looked for beside glia.
+add_dependencies(glia install_rules sorrel visionlint)
 add_dependencies(test_qtl install_rules)
 add_dependencies(test_rules install_rules)
 target_include_directories(glia PRIVATE src)
 # Windows then takes paths, arguments and the environment as UTF-8.
-if(MSVC)
-    target_sources(glia PRIVATE cmake/glia.manifest)
-elseif(MINGW)
-    enable_language(RC)
-    target_sources(glia PRIVATE cmake/glia.rc)
-endif()
-if(MINGW)
-    target_link_options(glia PRIVATE -static -static-libgcc -static-libstdc++ -Wl,--stack,16777216)
-endif()
-install(TARGETS glia RUNTIME DESTINATION bin)
+foreach(program glia sorrel visionlint)
+    if(MSVC)
+        target_sources(${program} PRIVATE cmake/glia.manifest)
+    elseif(MINGW)
+        enable_language(RC)
+        target_sources(${program} PRIVATE cmake/glia.rc)
+        target_link_options(${program} PRIVATE -static -static-libgcc -static-libstdc++ -Wl,--stack,16777216)
+    endif()
+endforeach()
+install(TARGETS glia sorrel visionlint RUNTIME DESTINATION bin)
 
-add_executable(test_workflow test/test_workflow.cpp ${GLIA_SOURCES_NO_MAIN})
+add_executable(test_workflow tests/unit/test_workflow.cpp ${GLIA_SOURCES_NO_MAIN})
 target_include_directories(test_workflow PRIVATE src)
 
-add_executable(test_core_modules test/test_core_modules.cpp ${GLIA_SOURCES_NO_MAIN})
+add_executable(test_core_modules tests/unit/test_core_modules.cpp ${GLIA_SOURCES_NO_MAIN})
 target_include_directories(test_core_modules PRIVATE src)
 
-add_executable(test_tui_core test/test_tui_core.cpp ${GLIA_SOURCES_NO_MAIN})
+add_executable(test_tui_core tests/unit/test_tui_core.cpp ${GLIA_SOURCES_NO_MAIN})
 target_include_directories(test_tui_core PRIVATE src)
 
-add_executable(test_tui_utils test/test_tui_utils.cpp ${GLIA_SOURCES_NO_MAIN})
+add_executable(test_tui_utils tests/unit/test_tui_utils.cpp ${GLIA_SOURCES_NO_MAIN})
 target_include_directories(test_tui_utils PRIVATE src)
 
-add_executable(test_remove_binaries test/test_remove_binaries.cpp ${GLIA_SOURCES_NO_MAIN})
+add_executable(test_remove_binaries tests/unit/test_remove_binaries.cpp ${GLIA_SOURCES_NO_MAIN})
 add_dependencies(test_remove_binaries install_rules)
 target_include_directories(test_remove_binaries PRIVATE src)
 
@@ -253,6 +278,16 @@ add_executable(sorrel_test
     src/app/tui/tui_configuration.cpp
     src/app/tui/tui_browser.cpp
     src/app/status_actions.cpp
+    src/app/tui/tui_taskbox.cpp
+    src/app/tui/tui_workflows.cpp
+    src/app/status_tasks.cpp
+    src/app/status_work.cpp
+    src/app/glia_update_cmd.cpp
+    src/app/glia_remove_binaries_cmd.cpp
+    src/app/tui/tui_sips.cpp
+    src/app/tui/tui_visionlint.cpp
+    src/util/programs.cpp
+    src/util/local_update.cpp
     src/app/annotate_cmd.cpp
     src/app/audit_cmd.cpp
     src/app/config_cmd.cpp
@@ -307,6 +342,37 @@ set_tests_properties(sdd_glia_cards sdd_agent_utils sdd_evaluators sdd_pruner sd
     PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 if(MINGW)
     target_link_options(sorrel_test PRIVATE -Wl,--stack,16777216)
+endif()
+
+# The cards of the SORREL runner. It finds each built card beside a copy of its source, as it
+# reads the decorators there.
+if(UNIX OR MINGW)
+    set(sorrel_cards_dir "${CMAKE_BINARY_DIR}/sorrel_cards")
+    foreach(card LowResourceClass SystemClass filesystem_create_file simulation_run string_trim_test windows_only_card
+            network/network_test system/check_disk_space system/check_integrity system/check_os system/compiler_check)
+        get_filename_component(card_name ${card} NAME)
+        get_filename_component(card_dir ${card} DIRECTORY)
+        add_executable(sorrel_card_${card_name} tests/sdd/cards/${card}.cpp tests/sdd/cpp/util/string_utils.cpp)
+        target_include_directories(sorrel_card_${card_name} PRIVATE tests/sdd)
+        set_target_properties(sorrel_card_${card_name} PROPERTIES
+            OUTPUT_NAME ${card_name} RUNTIME_OUTPUT_DIRECTORY "${sorrel_cards_dir}/cards/${card_dir}")
+        configure_file(tests/sdd/cards/${card}.cpp "${sorrel_cards_dir}/cards/${card}.cpp" COPYONLY)
+        list(APPEND sorrel_card_targets sorrel_card_${card_name})
+    endforeach()
+    foreach(facts environment validation)
+        configure_file(tests/sdd/facts/${facts}.fact "${sorrel_cards_dir}/facts/${facts}.fact" COPYONLY)
+    endforeach()
+    add_executable(first_sorrel_test tests/sdd/first_sorrel_test.cpp)
+    add_executable(card_runner tests/sdd/card_runner.cpp tests/sdd/cpp/util/string_utils.cpp)
+    target_include_directories(card_runner PRIVATE tests/sdd)
+    set_target_properties(card_runner first_sorrel_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${sorrel_cards_dir}")
+    add_dependencies(card_runner first_sorrel_test ${sorrel_card_targets})
+
+    # The runner exits 1 for a mismatch, a violation or a card that fails.
+    add_test(NAME sdd_sorrel_runner COMMAND card_runner validation.fact)
+    add_test(NAME sdd_sorrel_runner_environment COMMAND card_runner)
+    add_test(NAME sdd_first_sorrel COMMAND first_sorrel_test echoed)
+    set_tests_properties(sdd_first_sorrel PROPERTIES PASS_REGULAR_EXPRESSION "echoed")
 endif()
 
 # Custom clean target

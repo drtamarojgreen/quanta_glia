@@ -935,7 +935,8 @@ def test_sorrel_reports_failures_and_their_hints_on_stderr(home):
 def test_sorrel_records_each_command_in_the_history(home):
     assert sorrel(home, "about").returncode == 0
     assert sorrel(home, "workflow", "bogus").returncode == 1
-    history = (home / "command.history").read_text().splitlines()
+    history = (home / ".glia" / "command.history").read_text().splitlines()
+    assert not (home / "command.history").exists()       # not in the directory it ran in
     assert history[0].startswith("about | 0 | ")
     assert history[1].startswith("workflow | 1 | ")
 

@@ -32,6 +32,8 @@ $ErrorActionPreference = "Stop"
 $DefaultRepoUrl = "https://github.com/drtamarojgreen/quanta_glia.git"
 $IsWindowsHost = ($env:OS -eq "Windows_NT") -or ($PSVersionTable.Platform -eq "Win32NT") -or (-not $PSVersionTable.Platform)
 $BinName = if ($IsWindowsHost) { "glia.exe" } else { "glia" }
+# What the Sips and VisionLint panels run. They are built with glia and installed beside it.
+$CompanionNames = if ($IsWindowsHost) { @("sorrel.exe", "visionlint.exe") } else { @("sorrel", "visionlint") }
 $DefaultBinSubpath = if ($IsWindowsHost) { ".glia\bin" } else { ".local/bin" }
 
 function Show-Usage {
@@ -52,7 +54,7 @@ Options:
   -Ref REF          Git branch, tag, or commit SHA to install
   -WithTests        Build and run sorrel_test verification suite before installing
   -NoPath           Do not modify PATH
-  -Uninstall        Remove the installed $BinName binary from BinDir
+  -Uninstall        Remove $BinName, sorrel and visionlint from BinDir
   -Help             Show this help message
 
 Environment variables (useful with 'irm ... | iex'):
@@ -351,6 +353,13 @@ function Invoke-GliaInstall {
         } else {
             Write-Host "[warn] No installed binary found at $installedExe" -ForegroundColor Yellow
         }
+        foreach ($companion in $CompanionNames) {
+            $installedCompanion = Join-Path $resolvedBinDir $companion
+            if (Test-Path $installedCompanion) {
+                Remove-Item -Path $installedCompanion -Force
+                Write-Host "[ok] Removed $installedCompanion" -ForegroundColor Green
+            }
+        }
         Write-Host "Note: user data in $resolvedGliaHome was left untouched."
         return
     }
@@ -506,6 +515,19 @@ function Invoke-GliaInstall {
             & chmod 755 $destBinary
         }
         Write-Host "[ok] Installed binary to $destBinary" -ForegroundColor Green
+
+        foreach ($companion in $CompanionNames) {
+            $builtCompanion = Join-Path (Split-Path -Parent $builtBinary) $companion
+            if (-not (Test-Path $builtCompanion)) {
+                throw "Build completed without producing '$companion'."
+            }
+            $destCompanion = Join-Path $resolvedBinDir $companion
+            Copy-Item -Path $builtCompanion -Destination $destCompanion -Force
+            if (-not $IsWindowsHost -and (Get-Command chmod -ErrorAction SilentlyContinue)) {
+                & chmod 755 $destCompanion
+            }
+            Write-Host "[ok] Installed $companion to $destCompanion" -ForegroundColor Green
+        }
 
         Install-RulesFile -RulesSource (Join-Path $resolvedSource (Join-Path "data" "rules.xml")) -TargetGliaHome $resolvedGliaHome
 

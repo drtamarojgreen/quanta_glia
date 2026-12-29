@@ -15,6 +15,31 @@ namespace glia::app {
 
 // Selecting this, followed by a field's key, opens the file browser for the field.
 inline const std::string kBrowsePrefix = "browse:";
+
+// Pressing the mouse on a link that a frame lets be dragged, and letting go elsewhere, enters
+// this followed by the drag, as dragInput writes it. It is input like any other, so that a
+// macro plays it and it can be typed where there is no mouse.
+inline const std::string kDragPrefix = "drag:";
+// A right-click, or Shift+F10 or the Menu key, enters this on a frame that asks for it.
+inline const std::string kContextPrefix = "context:";
+
+struct DragInput {
+    std::string from;     // the link that was pressed
+    int fromOffset = -1;  // the column in it
+    std::string to;       // the link it was let go over, if any
+    int toOffset = -1;
+    int columns = 0;      // how far it went, to the right and down
+    int rows = 0;
+};
+std::string dragInput(const DragInput& drag);
+std::optional<DragInput> parseDrag(const std::string& input);
+
+struct ContextInput {
+    std::string input;  // the link, or nothing outside one
+    int offset = -1;    // the column in it, or -1 from the keyboard
+};
+std::string contextInput(const ContextInput& context);
+std::optional<ContextInput> parseContext(const std::string& input);
 // The Browse button that fits in the columns, or nothing.
 std::string browseButton(const Style& style, const std::string& field, int columns);
 
@@ -103,6 +128,10 @@ struct Frame {
     std::vector<std::string> browsable;  // those of them that take a file
     std::optional<Popup> popup;       // only in a terminal
     bool spacious = true;
+    // The starts of the inputs of the links that can be dragged, and of those that a right-click
+    // is for. In contextual, "*" means anywhere on the page as well.
+    std::vector<std::string> draggable;
+    std::vector<std::string> contextual;
 };
 
 // Draws frames and reads input. In a terminal the menus drop down from the top row, the
@@ -178,13 +207,19 @@ public:
 
     enum class DocKeyKind {
         Text, Enter, Backspace, Delete, Left, Right, Up, Down,
-        Home, EndOfLine, PageUp, PageDown, Save, Undo, Redo, Click
+        Home, EndOfLine, PageUp, PageDown, Save, Undo, Redo, Click,
+        // With Shift, to select.
+        SelectLeft, SelectRight, SelectUp, SelectDown, SelectHome, SelectEnd,
+        Drag,     // the mouse moved with the button down, or was let go after it did
+        Context,  // a right-click on clickedInput, or Shift+F10 or the Menu key with nothing clicked
     };
     struct DocKey {
         DocKeyKind kind = DocKeyKind::Text;
         std::string text;
         std::string clickedInput;
         int clickedOffset = -1;
+        DragInput drag;
+        bool live = false;  // a Drag that is still going on
     };
     // Multi-line live document editing loop. Returns the clicked nav input that exited, if any.
     std::string editDocument(const std::string& help,
@@ -210,6 +245,9 @@ public:
 
     // The input of the highlighted link.
     std::string focus;
+
+    // What is being dragged while the button is still down, for a page to show where it would go.
+    const std::optional<DragInput>& dragging() const;
 
     // Keeps reading keys directly between calls, so none typed in between are lost or echoed.
     std::shared_ptr<void> hold() const;
@@ -266,6 +304,16 @@ private:
     std::string read(const std::string& prompt, const std::function<void()>& resized = nullptr,
                      const std::function<bool()>& onIdle = nullptr, int idleTimeoutMs = 250);
     const Hit* hitAt(int row, int column) const;
+    struct Press {
+        int row = 0;
+        int column = 0;
+        std::string input;
+        int offset = 0;
+    };
+    // Notes a press on a link that can be dragged, and otherwise forgets any.
+    void pressAt(int row, int column);
+    DragInput dragTo(const Press& press, int row, int column) const;
+    static bool listed(const std::vector<std::string>& starts, const std::string& input);
     bool onField() const;
     void moveFocus(const std::vector<Group>& groups, int direction);
     int& scroll();
@@ -296,6 +344,8 @@ private:
     int m_bodyHeight = 1;     // rows of what scrolls now
     std::vector<Hit> m_hits;    // on the screen now
     std::vector<Item> m_items;  // everything that can be highlighted, in order
+    std::optional<Press> m_press;         // while the button is down on a link that can be dragged
+    std::optional<DragInput> m_dragging;  // once it has moved
 };
 
 }

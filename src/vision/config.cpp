@@ -9,7 +9,7 @@ static std::string trim(const std::string& str) {
     const std::string whitespace = " \t\n\r\f\v"; // Correct string literal
     size_t first = str.find_first_not_of(whitespace);
     if (std::string::npos == first) {
-        return str; // Or return empty string if you prefer empty result for all-whitespace
+        return ""; // Only whitespace
     }
     size_t last = str.find_last_not_of(whitespace);
     return str.substr(first, (last - first + 1));
@@ -23,7 +23,10 @@ Config Config::load(const std::string& configFilePath) {
     }
 
     std::string line;
+    bool first = true;
     while (std::getline(file, line)) {
+        if (first && line.compare(0, 3, "\xef\xbb\xbf") == 0) line.erase(0, 3); // A byte-order mark
+        first = false;
         // Ignore empty lines and comments
         line = trim(line);
         if (line.empty() || line[0] == '#') {
@@ -39,6 +42,25 @@ Config Config::load(const std::string& configFilePath) {
 
         std::string key = trim(line.substr(0, colonPos));
         std::string value = trim(line.substr(colonPos + 1));
+        // As glia's own configuration reads config.yaml: a quoted value is the text inside the
+        // quotes, and an unquoted one ends before a comment.
+        if (!value.empty() && (value.front() == '"' || value.front() == '\'')) {
+            for (size_t end = value.find(value.front(), 1); end != std::string::npos; end = value.find(value.front(), end + 1)) {
+                const std::string rest = trim(value.substr(end + 1));
+                if (rest.empty()) break;
+                if (rest[0] == '#') { // A comment after the quotes
+                    value.erase(end + 1);
+                    break;
+                }
+            }
+        }
+        const bool quoted = value.size() >= 2 && ((value.front() == '"' && value.back() == '"') ||
+                                                  (value.front() == '\'' && value.back() == '\''));
+        if (quoted) {
+            value = value.substr(1, value.size() - 2);
+        } else if (value.find(" #") != std::string::npos) {
+            value = trim(value.substr(0, value.find(" #")));
+        }
 
         if (!key.empty()) {
             config.values[key] = value;
@@ -92,7 +114,11 @@ std::multimap<std::string, Resolution> Config::loadResolutions(const std::string
         res.errorCode = errorCode;
         res.name = parts[0];
         res.templateText = parts[1];
-        res.confidence = (parts.size() > 2) ? std::stoi(parts[2]) : 5;
+        res.confidence = 5;
+        if (parts.size() > 2 && !parts[2].empty() && parts[2].size() < 4 &&
+            parts[2].find_first_not_of("0123456789") == std::string::npos) {
+            res.confidence = std::stoi(parts[2]);
+        }
         res.atLineZero = (parts.size() > 3) ? (parts[3] == "true" || parts[3] == "1") : false;
         res.findText = (parts.size() > 4) ? parts[4] : "";
         res.replaceText = (parts.size() > 5) ? parts[5] : "";
@@ -154,6 +180,11 @@ std::vector<ExtractionPattern> Config::loadExtractionPatterns(const std::string&
         patterns.push_back({trim(line.substr(0, colonPos)), trim(line.substr(colonPos + 1))});
     }
     return patterns;
+}
+
+bool Config::has(const std::string& key) const {
+    const bool known = values.count(key) > 0;
+    return known;
 }
 
 std::string Config::getString(const std::string& key) const {

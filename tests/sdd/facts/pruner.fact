@@ -10,3 +10,6 @@ Needs archive_threshold = 0.7
 Needs review_threshold = 0.5
 Needs max_age_days = 365
 Results pruner_logic_operational_score = 100
+Results pruner_decisions_matched = 4
+Results pruner_guards_held = 10
+Results pruner_file_dates_followed = 2

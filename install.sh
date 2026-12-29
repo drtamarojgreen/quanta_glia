@@ -67,7 +67,7 @@ Usage:
   curl -fsSL https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.sh | sh -s -- [OPTIONS]
 
 Options:
-  --bin-dir DIR     Directory to install the glia binary (default: \$HOME/.local/bin)
+  --bin-dir DIR     Directory to install glia, sorrel and visionlint (default: \$HOME/.local/bin)
   --prefix DIR      Install prefix; sets bin dir to DIR/bin
   --glia-home DIR   Directory for glia data/rules.xml (default: \$GLIA_HOME or \$HOME/.glia)
   --source DIR      Build from a specific local quanta_glia checkout
@@ -75,7 +75,7 @@ Options:
   --ref REF         Git branch, tag, or commit SHA to install
   --with-tests      Build and run sorrel_test verification suite before installing
   --no-path         Do not modify shell profile files to add bin dir to PATH
-  --uninstall       Remove the installed glia binary from the bin dir
+  --uninstall       Remove glia, sorrel and visionlint from the bin dir
   -h, --help        Show this help message
 
 Environment variables:
@@ -362,9 +362,13 @@ main() {
     fi
 
     BIN_NAME="glia"
+    BIN_EXT=""
     if is_windows_shell; then
         BIN_NAME="glia.exe"
+        BIN_EXT=".exe"
     fi
+    # What the Sips and VisionLint panels run. They are built with glia and installed beside it.
+    COMPANIONS="sorrel visionlint"
 
     if [ "$UNINSTALL" -eq 1 ]; then
         target_bin="${BIN_DIR}/${BIN_NAME}"
@@ -374,6 +378,13 @@ main() {
         else
             warn "No installed binary found at ${target_bin}"
         fi
+        for companion in $COMPANIONS; do
+            companion_bin="${BIN_DIR}/${companion}${BIN_EXT}"
+            if [ -f "$companion_bin" ]; then
+                rm -f "$companion_bin"
+                ok "Removed ${companion_bin}"
+            fi
+        done
         printf 'Note: user data in %s was left untouched.\n' "$GLIA_HOME_DIR"
         exit 0
     fi
@@ -505,7 +516,7 @@ main() {
         MAKE_SRC="${WORK_DIR}/make-src"
         mkdir -p "$MAKE_SRC"
         cp -R "${RESOLVED_SRC}/Makefile" "${RESOLVED_SRC}/src" "${RESOLVED_SRC}/include" \
-            "${RESOLVED_SRC}/data" "${RESOLVED_SRC}/scripts" "${RESOLVED_SRC}/test" \
+            "${RESOLVED_SRC}/data" "${RESOLVED_SRC}/scripts" \
             "${RESOLVED_SRC}/tests" "$MAKE_SRC/"
         make -C "$MAKE_SRC" CXX="$CXX_BIN" -j "$JOBS" glia
         if [ -f "${MAKE_SRC}/${BIN_NAME}" ]; then
@@ -555,6 +566,17 @@ main() {
     chmod 755 "$TMP_INSTALL"
     mv -f "$TMP_INSTALL" "$DEST_BIN"
     ok "Installed binary to ${DEST_BIN}"
+
+    BUILT_DIR=$(dirname "$BUILT_BIN")
+    for companion in $COMPANIONS; do
+        companion_built="${BUILT_DIR}/${companion}${BIN_EXT}"
+        [ -f "$companion_built" ] || die "Build completed without producing the ${companion} executable."
+        companion_tmp="${BIN_DIR}/.${companion}${BIN_EXT}.tmp.$$"
+        cp "$companion_built" "$companion_tmp"
+        chmod 755 "$companion_tmp"
+        mv -f "$companion_tmp" "${BIN_DIR}/${companion}${BIN_EXT}"
+        ok "Installed ${companion} to ${BIN_DIR}/${companion}${BIN_EXT}"
+    done
 
     install_rules_file "${RESOLVED_SRC}/data/rules.xml" "$GLIA_HOME_DIR"
 

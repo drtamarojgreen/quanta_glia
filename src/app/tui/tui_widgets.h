@@ -29,6 +29,7 @@ struct Theme {
     std::string success;
     std::string warning;
     std::string error;
+    std::string overdue;    // a task past its time frame: red, or reversed without colors
 };
 
 // How cards are drawn: as plain text without a theme, and with + - | without lines.

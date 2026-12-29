@@ -31,6 +31,7 @@ def test_labels_fields_buttons_and_results_are_styled(open_terminal):
 
 def test_the_status_bar_is_colored_across_the_terminal(open_terminal):
     t = open_terminal(columns=200)
+    t.wait("Health 100%")                    # the score is measured after the first frame is drawn
     row = next(line for line in t.last()[0].split("\r\n") if "NORMAL" in line)
     text = re.sub(r"\x1b\[[\d;]*m", "", row)
     assert len(text) == 200 and "Health 100%" in text and "Theme default" in text

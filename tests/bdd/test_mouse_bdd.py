@@ -83,7 +83,7 @@ class Terminal:
             if text in line:
                 return self.mouse(0, row, line.index(text) + 1)
 
-    MENUS = {"File": "BOWFUX", "Work": "102C9", "Monitor": "A!348*", "Reference": "567HP", "Session": "SITLQ",
+    MENUS = {"File": "BOWFUXQ", "Work": "10JZ2C9$@", "Monitor": "A!348*", "Reference": "567HP", "Session": "SITLQ",
              "Macro": "GmMK"}
 
     def open_menu(self, title):
@@ -149,7 +149,7 @@ def test_arrow_keys_pick_a_feature_and_show_its_help(open_terminal):
     t = open_terminal()
     t.send(RIGHT)                            # opens the menu at the open feature
     t.wait("Help: System status, and every command")
-    t.send(DOWN * 2)
+    t.send(DOWN * 4)                         # past Plan, Taskbox and Workflows
     t.wait("Help: Branch and changes of each repository")
     t.send(RIGHT + DOWN * 2)                 # in the next menu
     t.wait("Help: What happened in this session")
@@ -322,6 +322,8 @@ def test_resizing_redraws(open_terminal):
 def test_a_locked_session_has_no_top_bar(open_terminal):
     t = open_terminal()
     t.send("L\r")
+    t.wait("Set session PIN")                # the first lock asks for the PIN, which is kept in memory only
+    t.send("1234\r")
     screen = t.wait("Enter PIN to unlock")
     assert not any(" Monitor " in row for row in screen)
     t.send("0\r")

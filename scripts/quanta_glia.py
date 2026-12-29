@@ -38,7 +38,7 @@ import urllib.request
 
 # Add the project root to the Python path to allow for absolute imports
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts.utils import setup_logger, load_config, clone_repo, prune_cache
+from scripts.utils import setup_logger, load_config, clone_repo, prune_cache, is_on, main_settings, require_safe_cache
 from scripts.audit import log_audit_event
 from scripts.integration.quanta_tissu_connector import QuantaTissuConnector
 from scripts.phase import parse_markdown_phases
@@ -66,7 +66,7 @@ def apply_config(config_data):
         logging.error("No configuration data to apply.")
         sys.exit(1)
 
-    main_config = config_data.get('main', {})
+    main_config = main_settings(config_data)
     KNOWLEDGE_BASE = Path(main_config.get("knowledge_base", "./knowledge_base"))
     REPO_CACHE = Path(main_config.get("repo_cache", "./repo_cache"))
     TARGET_TOPICS = main_config.get("target_topics", ["README", "LICENSE", "CONTRIBUTING", "ethics", "usage"])
@@ -74,7 +74,7 @@ def apply_config(config_data):
 
     llamacpp_config = config_data.get('llamacpp', {})
     LLAMACPP_URL = llamacpp_config.get("url", "http://localhost:8080/completion")
-    LLAMACPP_ENABLED = llamacpp_config.get("enabled", False)
+    LLAMACPP_ENABLED = is_on(llamacpp_config.get("enabled", False))
 
 # The KNOWLEDGE_BASE and REPO_CACHE directories are created inside main()
 # after the configuration is loaded.
@@ -176,6 +176,7 @@ def main(repo_urls, config_path="config.yaml", summarize=False, use_tissudb=Fals
     db_host = tissudb_host or defaultConfig.TISSDB_HOST
     db_port = tissudb_port or defaultConfig.TISSDB_PORT
 
+    require_safe_cache(REPO_CACHE, KNOWLEDGE_BASE)
     # Ensure directories exist (needs to be done after config is loaded)
     KNOWLEDGE_BASE.mkdir(exist_ok=True)
     REPO_CACHE.mkdir(exist_ok=True)

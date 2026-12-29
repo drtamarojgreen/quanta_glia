@@ -646,6 +646,7 @@ bool PlanningEditor::open(const std::string& path, bool publishHuman) {
     m_redoStack.clear();
     m_cursorRow = 0;
     m_cursorCol = 0;
+    clearSelection();
     m_dirty = false;
     m_revision = 1;
     refreshMetadata();
@@ -737,6 +738,94 @@ void PlanningEditor::clampCursor() {
     const std::string& line = m_lines[m_cursorRow];
     const size_t column = static_cast<size_t>(std::max(0, std::min(m_cursorCol, static_cast<int>(line.size()))));
     m_cursorCol = static_cast<int>(glia::util::clusterStart(line, column));
+    if (m_anchorRow >= static_cast<int>(m_lines.size())) {
+        clearSelection();
+    } else if (m_anchorRow >= 0) {
+        const std::string& anchored = m_lines[m_anchorRow];
+        const size_t at = static_cast<size_t>(std::max(0, std::min(m_anchorCol, static_cast<int>(anchored.size()))));
+        m_anchorCol = static_cast<int>(glia::util::clusterStart(anchored, at));
+    }
+}
+
+bool PlanningEditor::hasSelection() const {
+    const bool selected = m_anchorRow >= 0 && (m_anchorRow != m_cursorRow || m_anchorCol != m_cursorCol);
+    return selected;
+}
+
+void PlanningEditor::clearSelection() {
+    m_anchorRow = -1;
+    m_anchorCol = 0;
+}
+
+void PlanningEditor::setSelection(int anchorRow, int anchorCol, int row, int col) {
+    setCursor(anchorRow, anchorCol);
+    m_anchorRow = m_cursorRow;
+    m_anchorCol = m_cursorCol;
+    setCursor(row, col);
+}
+
+void PlanningEditor::anchorAtCursor() {
+    clampCursor();
+    if (m_anchorRow >= 0) return;
+    m_anchorRow = m_cursorRow;
+    m_anchorCol = m_cursorCol;
+}
+
+void PlanningEditor::extendSelection(int dRow, int dCol) {
+    anchorAtCursor();
+    moveCursor(dRow, dCol);
+}
+
+void PlanningEditor::extendSelectionHome() {
+    anchorAtCursor();
+    moveHome();
+}
+
+void PlanningEditor::extendSelectionEnd() {
+    anchorAtCursor();
+    moveEnd();
+}
+
+PlanningEditor::Range PlanningEditor::selectionRange() const {
+    Range range{m_cursorRow, m_cursorCol, m_cursorRow, m_cursorCol};
+    if (!hasSelection()) return range;
+    const bool anchorFirst = m_anchorRow < m_cursorRow || (m_anchorRow == m_cursorRow && m_anchorCol < m_cursorCol);
+    if (anchorFirst) range = {m_anchorRow, m_anchorCol, m_cursorRow, m_cursorCol};
+    else range = {m_cursorRow, m_cursorCol, m_anchorRow, m_anchorCol};
+    return range;
+}
+
+std::vector<std::string> PlanningEditor::selectedLines() const {
+    std::vector<std::string> selected;
+    if (!hasSelection()) return selected;
+    const Range range = selectionRange();
+    for (int row = range.firstRow; row <= range.lastRow && row < static_cast<int>(m_lines.size()); ++row) {
+        const std::string& line = m_lines[static_cast<size_t>(row)];
+        const size_t from = row == range.firstRow ? std::min(line.size(), static_cast<size_t>(range.firstCol)) : 0;
+        const size_t to = row == range.lastRow ? std::min(line.size(), static_cast<size_t>(range.lastCol)) : line.size();
+        selected.push_back(to > from ? line.substr(from, to - from) : "");
+    }
+    return selected;
+}
+
+bool PlanningEditor::deleteSelection() {
+    if (!hasSelection()) return false;
+    clampCursor();
+    const Range range = selectionRange();
+    pushUndo();
+    const std::string& last = m_lines[static_cast<size_t>(range.lastRow)];
+    const std::string tail = last.substr(std::min(last.size(), static_cast<size_t>(range.lastCol)));
+    std::string& first = m_lines[static_cast<size_t>(range.firstRow)];
+    first = first.substr(0, std::min(first.size(), static_cast<size_t>(range.firstCol))) + tail;
+    m_origins[static_cast<size_t>(range.firstRow)] = LineOrigin::Human;
+    m_lines.erase(m_lines.begin() + range.firstRow + 1, m_lines.begin() + range.lastRow + 1);
+    m_origins.erase(m_origins.begin() + range.firstRow + 1, m_origins.begin() + range.lastRow + 1);
+    m_cursorRow = range.firstRow;
+    m_cursorCol = range.firstCol;
+    clearSelection();
+    m_dirty = true;
+    m_status = "Removed the selection";
+    return true;
 }
 
 void PlanningEditor::setCursor(int row, int col) {
@@ -945,6 +1034,7 @@ bool PlanningEditor::undo() {
     m_origins.assign(m_lines.size(), LineOrigin::Human);
     m_cursorRow = snap.cursorRow;
     m_cursorCol = snap.cursorCol;
+    clearSelection();
     clampCursor();
     recomputeConflictsFromOrigins();
     m_dirty = (hashLines(m_lines) != m_baseHash);
@@ -964,6 +1054,7 @@ bool PlanningEditor::redo() {
     m_origins.assign(m_lines.size(), LineOrigin::Human);
     m_cursorRow = snap.cursorRow;
     m_cursorCol = snap.cursorCol;
+    clearSelection();
     clampCursor();
     recomputeConflictsFromOrigins();
     m_dirty = (hashLines(m_lines) != m_baseHash);
@@ -1039,6 +1130,7 @@ SyncResult PlanningEditor::syncFromDisk() {
     ensureNonEmpty();
     if (m_conflicts.empty()) recomputeConflictsFromOrigins();
     m_cursorRow += merged.cursorRowShift;
+    if (m_anchorRow >= 0) m_anchorRow += merged.cursorRowShift;
     clampCursor();
     m_dirty = (hashLines(m_lines) != m_baseHash);
     ++m_revision;
@@ -1074,9 +1166,11 @@ bool PlanningEditor::flushToDisk(const std::string& actor, const std::string& su
                 m_conflicts = merged.conflicts;
                 ensureNonEmpty();
                 m_cursorRow += merged.cursorRowShift;
+                if (m_anchorRow >= 0) m_anchorRow += merged.cursorRowShift;
                 clampCursor();
             }
         }
+        const std::vector<std::string> onDisk = m_baseLines;  // what this save changes
         const std::string serialized = joinLines(m_lines);
         const uint64_t targetHash = hashLines(m_lines);
         if (!atomicWriteFile(m_path, serialized)) {
@@ -1086,9 +1180,18 @@ bool PlanningEditor::flushToDisk(const std::string& actor, const std::string& su
         // Verify another writer did not simultaneously replace with a different snapshot.
         std::vector<std::string> verifyLines;
         if (!readLinesFromFile(m_path, verifyLines) || hashLines(verifyLines) == targetHash) {
+            // An agent's save is the agent's only in the lines it changes. The others keep whose
+            // they were, so that a human's earlier edit isn't shown as the agent's.
             if (actor != "human") {
-                for (auto& orig : m_origins) {
-                    if (orig == LineOrigin::Human) orig = LineOrigin::Agent;
+                size_t outPos = 0;
+                size_t basePos = 0;
+                for (const auto& blk : diffAgainstBase(onDisk, m_lines)) {
+                    outPos += blk.baseStart - basePos;
+                    for (size_t k = 0; k < blk.replacement.size() && outPos + k < m_origins.size(); ++k) {
+                        m_origins[outPos + k] = LineOrigin::Agent;
+                    }
+                    outPos += blk.replacement.size();
+                    basePos = blk.baseEnd;
                 }
             }
             writeOrigins(m_path, m_origins);
@@ -1256,7 +1359,44 @@ void PlanningEditor::render(std::ostream& out, int width, const Style& style, bo
     }
 }
 
-std::vector<std::string> PlanningEditor::documentRows(int textW, const Style& style, bool editing, int agentCursorLine) const {
+// A segment of a line, with what is selected in it highlighted, and the cursor if it is in it.
+std::string PlanningEditor::paintSegment(size_t lineIndex, const std::string& text, size_t segStart, size_t segLen, bool lastSegment,
+                                         long long cursorAt, const std::string Theme::*textColor, const Style& style) const {
+    const std::string chunk = text.substr(segStart, segLen);
+    const long long length = static_cast<long long>(chunk.size());
+    long long from = 0;
+    long long to = 0;
+    bool lineBreak = false;  // the end of the line is selected too
+    if (hasSelection()) {
+        const Range range = selectionRange();
+        const int row = static_cast<int>(lineIndex);
+        if (row >= range.firstRow && row <= range.lastRow) {
+            const long long lineFrom = row == range.firstRow ? range.firstCol : 0;
+            const long long lineTo = row == range.lastRow ? range.lastCol : static_cast<long long>(text.size());
+            from = std::max(0LL, std::min(length, lineFrom - static_cast<long long>(segStart)));
+            to = std::max(0LL, std::min(length, lineTo - static_cast<long long>(segStart)));
+            lineBreak = row < range.lastRow && lastSegment;
+        }
+    }
+    std::vector<long long> cuts = {0, from, to, length};
+    if (cursorAt >= 0) cuts.push_back(std::min(cursorAt, length));
+    std::sort(cuts.begin(), cuts.end());
+    cuts.erase(std::unique(cuts.begin(), cuts.end()), cuts.end());
+    std::string out;
+    for (size_t k = 0; k + 1 < cuts.size(); ++k) {
+        if (cuts[k] == cursorAt) out += kCursorMark;
+        const std::string piece = chunk.substr(static_cast<size_t>(cuts[k]), static_cast<size_t>(cuts[k + 1] - cuts[k]));
+        const bool selected = from < to && cuts[k] >= from && cuts[k + 1] <= to;
+        out += selected ? style.paint(&Theme::navActive, piece) : textColor ? style.paint(textColor, piece) : piece;
+    }
+    const bool cursorAtEnd = cursorAt >= 0 && std::min(cursorAt, length) == length;
+    if (cursorAtEnd) out += kCursorMark;
+    if (lineBreak) out += style.paint(&Theme::navActive, " ");
+    else if (cursorAtEnd || out.empty()) out += " ";  // room for the cursor, and something to click on
+    return out;
+}
+
+std::vector<std::string> PlanningEditor::documentRows(int textW, const Style& style, bool editing, int agentCursorLine, int padTo) const {
     std::vector<std::string> rows;
     // Soft-wraps a printable line into (startOffset, length) segments at word boundaries.
     auto wrapSpans = [&](const std::string& text) {
@@ -1324,51 +1464,30 @@ std::vector<std::string> PlanningEditor::documentRows(int textW, const Style& st
         const std::string text = glia::util::printable(m_lines[i]);
         const auto spans = wrapSpans(text);
 
+        // The segment with the cursor, while editing.
+        size_t cursorSeg = spans.size();
+        size_t col = 0;
         if (editing && static_cast<int>(i) == m_cursorRow) {
-            const size_t col = static_cast<size_t>(std::min(m_cursorCol, static_cast<int>(text.size())));
-            size_t cursorSeg = spans.size() - 1;
+            col = static_cast<size_t>(std::min(m_cursorCol, static_cast<int>(text.size())));
+            cursorSeg = spans.size() - 1;
             for (size_t s = 0; s < spans.size(); ++s) {
-                const size_t segStart = spans[s].first;
-                const size_t segEnd = segStart + spans[s].second;
+                const size_t segEnd = spans[s].first + spans[s].second;
                 if (col < segEnd || (col == segEnd && s + 1 == spans.size())) {
                     cursorSeg = s;
                     break;
                 }
             }
-            for (size_t s = 0; s < spans.size(); ++s) {
-                const size_t segStart = spans[s].first;
-                const size_t segLen = spans[s].second;
-                const std::string chunk = text.substr(segStart, segLen);
-                const std::string& rowGutter = (s == 0) ? gutter : contGutter;
-                if (s == cursorSeg) {
-                    const size_t rel = std::min(col - segStart, chunk.size());
-                    const std::string before = chunk.substr(0, rel);
-                    const std::string after = chunk.substr(rel);
-                    const std::string paintedBefore = textColor ? style.paint(textColor, before) : before;
-                    const std::string paintedAfter = textColor ? style.paint(textColor, after) : after;
-                    const std::string padAfter = after.empty() ? " " : "";
-                    rows.push_back(rowGutter +
-                                   link("line:" + std::to_string(lineNo) + ":" + std::to_string(segStart),
-                                        tr("Click to reposition cursor on line {0}.", {std::to_string(lineNo)}),
-                                        paintedBefore + kCursorMark + paintedAfter + padAfter));
-                } else {
-                    const std::string shown = chunk.empty() ? " " : chunk;
-                    const std::string painted = textColor ? style.paint(textColor, shown) : shown;
-                    rows.push_back(rowGutter + link("line:" + std::to_string(lineNo) + ":" + std::to_string(segStart),
-                                                    tr("Click to place cursor on line {0}.", {std::to_string(lineNo)}), painted));
-                }
-            }
-        } else {
-            for (size_t s = 0; s < spans.size(); ++s) {
-                const size_t segStart = spans[s].first;
-                const size_t segLen = spans[s].second;
-                const std::string chunk = text.substr(segStart, segLen);
-                const std::string shown = chunk.empty() ? " " : chunk;
-                const std::string painted = textColor ? style.paint(textColor, shown) : shown;
-                const std::string& rowGutter = (s == 0) ? gutter : contGutter;
-                rows.push_back(rowGutter + link("line:" + std::to_string(lineNo) + ":" + std::to_string(segStart),
-                                                tr("Click or enter line:{0} to edit line {0}.", {std::to_string(lineNo)}), painted));
-            }
+        }
+        for (size_t s = 0; s < spans.size(); ++s) {
+            const size_t segStart = spans[s].first;
+            const long long cursorAt = s == cursorSeg ? static_cast<long long>(col - segStart) : -1;
+            std::string shown = paintSegment(i, text, segStart, spans[s].second, s + 1 == spans.size(), cursorAt, textColor, style);
+            if (padTo > 0) shown = padText(shown, padTo);
+            const std::string help = s == cursorSeg ? tr("Click to reposition cursor on line {0}.", {std::to_string(lineNo)})
+                                     : editing     ? tr("Click to place cursor on line {0}.", {std::to_string(lineNo)})
+                                                   : tr("Click or enter line:{0} to edit line {0}. Drag to select, right-click to add to the Taskbox.",
+                                                        {std::to_string(lineNo)});
+            rows.push_back((s == 0 ? gutter : contGutter) + link("line:" + std::to_string(lineNo) + ":" + std::to_string(segStart), help, shown));
         }
     }
 
@@ -1390,6 +1509,7 @@ Panel PlanningEditor::panel(const PanelSpace& space, const Style& style, bool ed
         button("f", tr("File"), tr("Open or create a different plan file.")),
         button("u", tr("Undo"), tr("Undo last buffer edit.")),
         button("y", tr("Redo"), tr("Redo buffer edit.")),
+        button("t", tr("To Taskbox"), tr("Add the selected text, or the line at the cursor, to the Taskbox. Right-click does it too.")),
     };
     panel.pinned = flow(buttons, space.text);
     if (!m_conflicts.empty()) {
@@ -1405,7 +1525,8 @@ Panel PlanningEditor::panel(const PanelSpace& space, const Style& style, bool ed
 
     const Agent agent = agentShown();
     // The number, the badge and the rule take 10 columns, and the cursor one after the text.
-    panel.lines = documentRows(std::max(4, space.text - 11), style, editing, agent.presence ? agent.presence->line : -1);
+    const int textWidth = std::max(4, space.text - 11);
+    panel.lines = documentRows(textWidth, style, editing, agent.presence ? agent.presence->line : -1, textWidth + 1);
 
     const int width = space.side;
     const auto wrapped = [&](std::vector<std::string>& to, const std::string& text, const std::string Theme::*color) {
@@ -1424,7 +1545,16 @@ Panel PlanningEditor::panel(const PanelSpace& space, const Style& style, bool ed
         {tr("Revision"), std::to_string(m_revision)},
         {tr("Live sync"), m_liveSync ? tr("ON") : tr("OFF")},
     };
-    for (const auto& row : factRows(style, facts, width)) document.push_back(row);
+    std::vector<std::pair<std::string, std::string>> shownFacts = facts;
+    if (hasSelection()) {
+        const auto selected = selectedLines();
+        size_t bytes = 0;
+        for (const auto& line : selected) bytes += line.size();
+        const std::string size = selected.size() > 1 ? trCount("{0} line", "{0} lines", static_cast<long long>(selected.size()))
+                                                     : trCount("{0} character", "{0} characters", static_cast<long long>(bytes));
+        shownFacts.push_back({tr("Selection"), style.paint(&Theme::navActive, " " + size + " ")});
+    }
+    for (const auto& row : factRows(style, shownFacts, width)) document.push_back(row);
     panel.side.push_back({tr("Document"), document});
 
     std::vector<std::string> people;

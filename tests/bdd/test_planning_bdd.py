@@ -159,7 +159,7 @@ def test_planning_realtime_concurrent_updates_in_pty(home):
         term.wait("Shared Planning Editor")
 
         # Enter live multi-line editing mode and type while an agent edits concurrently
-        term.send("i")
+        term.send("i\r")                     # a key of the page is entered with Enter
         term.wait("EDITING")
         term.send("Human live typing")
 

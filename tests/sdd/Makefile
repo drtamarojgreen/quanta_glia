@@ -23,12 +23,13 @@ $(BIN_DIR)/sdd_%: cards/%.cpp
 	@mkdir -p $(BIN_DIR)
 	$(CXX) $(CXXFLAGS) $< -o $@
 
+# The cards find their facts from the root of the repository.
 test: all
-	@./$(BIN_DIR)/sorrel_test
-	@./$(BIN_DIR)/sdd_agent_utils
-	@./$(BIN_DIR)/sdd_evaluators
-	@./$(BIN_DIR)/sdd_pruner
-	@./$(BIN_DIR)/sdd_quanta_glia
+	@cd ../.. && tests/sdd/$(BIN_DIR)/sorrel_test
+	@cd ../.. && tests/sdd/$(BIN_DIR)/sdd_agent_utils
+	@cd ../.. && tests/sdd/$(BIN_DIR)/sdd_evaluators
+	@cd ../.. && tests/sdd/$(BIN_DIR)/sdd_pruner
+	@cd ../.. && tests/sdd/$(BIN_DIR)/sdd_quanta_glia
 
 clean:
 	rm -rf $(BIN_DIR)

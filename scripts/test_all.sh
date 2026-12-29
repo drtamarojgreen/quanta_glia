@@ -38,7 +38,7 @@ fi
 
 print_header "STEP 2: UNIT TESTS"
 echo "🔬 Running unit tests for quanta_glia..."
-python3 -m unittest discover tests/unit/
+python3 -m unittest discover tests/e2e/
 
 print_header "STEP 3: SELF-CONTAINED INTEGRATION TEST"
 bash scripts/test_integration.sh

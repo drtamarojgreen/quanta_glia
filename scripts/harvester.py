@@ -19,61 +19,8 @@ logging.basicConfig(
     format='%(asctime)s [%(levelname)s] %(message)s'
 )
 
-def load_config(config_path="config.yaml"):
-    """
-    Loads configuration from a given YAML file path.
-    A simple YAML parser for a specific key-value and list structure.
-    Does not support nested maps or complex structures.
-    """
-    config = {}
-    try:
-        with open(config_path, 'r') as f:
-            lines = f.readlines()
-    except FileNotFoundError:
-        logging.error(f"Configuration file not found at {config_path}")
-        return None
-
-    current_section = None
-    current_list_key = None
-
-    for raw_line in lines:
-        indentation = len(raw_line) - len(raw_line.lstrip(' '))
-        line = raw_line.strip()
-
-        if not line or line.startswith('#'):
-            continue
-
-        if indentation == 0:
-            current_section = line.replace(':', '').strip()
-            config[current_section] = {}
-            current_list_key = None
-            continue
-
-        if current_section and indentation > 0:
-            if line.strip().startswith('-'):
-                if current_list_key:
-                    value = line.replace('-', '').strip().strip("'\"")
-                    config[current_section][current_list_key].append(value)
-            else:
-                try:
-                    key, value = line.split(':', 1)
-                    key = key.strip()
-                    value = value.strip()
-                except ValueError:
-                    logging.warning(f"Could not parse line: {line}")
-                    continue
-
-                if not value:
-                    current_list_key = key
-                    config[current_section][current_list_key] = []
-                else:
-                    current_list_key = None
-                    if value.isdigit():
-                        value = int(value)
-                    else:
-                        value = value.strip("'\"")
-                    config[current_section][key] = value
-    return config
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scripts.utils import is_on, load_config, main_settings, require_safe_cache
 
 def clone_repo(repo_url, cache_dir):
     """Clones a repository into a temporary cache directory."""
@@ -161,13 +108,13 @@ def main():
         print("Error: Could not load config.yaml. Please ensure it exists.", file=sys.stderr)
         sys.exit(1)
 
-    main_config = config_data.get('main', {})
+    main_config = main_settings(config_data)
     llamacpp_config = config_data.get('llamacpp', {})
 
     repo_cache_dir = Path(main_config.get("repo_cache", "./repo_cache"))
     target_topics = main_config.get("target_topics", ["README"])
     llamacpp_url = llamacpp_config.get("url")
-    llamacpp_enabled = llamacpp_config.get("enabled", False)
+    llamacpp_enabled = is_on(llamacpp_config.get("enabled", False))
 
     if not llamacpp_enabled:
         print("LLaMA.cpp integration is disabled in config.yaml. Exiting.", file=sys.stderr)
@@ -183,6 +130,7 @@ def main():
         print("Usage: python3 scripts/harvester.py <repo_url_1> <repo_url_2> ...", file=sys.stderr)
         sys.exit(1)
 
+    require_safe_cache(repo_cache_dir, main_config.get("knowledge_base", "./knowledge_base"))
     # Create a temporary directory for clones
     repo_cache_dir.mkdir(exist_ok=True)
 

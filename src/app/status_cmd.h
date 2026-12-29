@@ -9,7 +9,11 @@
 #include "tui/tui_panels.h"
 #include "tui/tui_planning.h"
 #include "tui/tui_screen.h"
+#include "tui/tui_sips.h"
+#include "tui/tui_taskbox.h"
+#include "tui/tui_visionlint.h"
 #include "tui/tui_widgets.h"
+#include "tui/tui_workflows.h"
 #include "tui/tui_input.h"
 #include <filesystem>
 #include <functional>
@@ -17,6 +21,10 @@
 #include <set>
 
 namespace glia::app {
+
+// A line of the status bar: the mode, the facts of the page, and its latest message.
+std::string statusLine(const Style& style, const std::string& mode, const std::string& facts, const std::string& message,
+                       bool interactive, int columns);
 
 class StatusCommand : public Command {
 public:
@@ -92,6 +100,20 @@ private:
     // Returns the navigation bar input that closed the page, if any.
     std::string runContainerWorkspace(double health, long long latency_ms);
     std::string runPlanningPanel(double health, long long latency_ms);
+    std::string runTaskboxPanel(double health, long long latency_ms);
+    std::string runSipsPanel(double health, long long latency_ms);
+    std::string runVisionLintPanel(double health, long long latency_ms);
+    // Asks for the two directories, updates, and asks to commit. True if files were changed.
+    bool updateLocal(const std::function<Frame()>& page, std::string& next);
+    std::string runWorkflowsPanel(double health, long long latency_ms);
+    // Reads the Taskbox, or reads it again if something else changed it. False if it can't be read.
+    bool readTaskbox();
+    // Adds a task for each text, and saves. Returns how many were added.
+    int addToTaskbox(const std::vector<std::string>& texts, const std::string& source);
+    // Asks whether to add the lines of the plan to the Taskbox as one task, or one for each line.
+    void offerToTaskbox(const std::vector<std::string>& lines, const std::string& source);
+    // Notifies once for each open task that has run past its time frame. True if it did.
+    bool notifyOverdue();
 
     std::unique_ptr<NotificationCenter> m_notifications;
     std::unique_ptr<ThemeManager> m_themes;
@@ -100,6 +122,11 @@ private:
     std::unique_ptr<MacroRecorder> m_macro;
     std::unique_ptr<ContainerWorkspace> m_container;
     std::unique_ptr<PlanningEditor> m_planning;
+    std::unique_ptr<Taskbox> m_taskbox;
+    std::unique_ptr<WorkflowTemplates> m_workflows;
+    std::unique_ptr<SipsViewer> m_sips;
+    std::unique_ptr<VisionLintViewer> m_visionLint;
+    std::set<std::string> m_overdueNotified;  // the id and end of each task that was notified about
     DiffViewer m_diff;
     panels::Workspace m_workspace;  // as last inspected, as that runs git in each repository
     Macro m_menuMacro;  // in a terminal. Screen records and plays it, so it has to outlast Screen

@@ -1,10 +1,16 @@
 #include "QuantaGliaClass.h"
 #include <iostream>
 #include "../cpp/util/fact_utils.h"
+#include "../cpp/util/sandbox.h"
 
 using namespace Sorrel::Sdd::Util;
 
 int main() {
+    if (!std::filesystem::is_regular_file("tests/sdd/facts/quanta_glia.fact")) {
+        std::cerr << "Error: tests/sdd/facts/quanta_glia.fact isn't here. Run this from the root of the repository." << std::endl;
+        return 1;
+    }
+    const Sandbox sandbox;
     auto facts = FactReader::readFacts("tests/sdd/facts/quanta_glia.fact");
     if (facts.empty()) {
         std::cerr << "Error: Could not read facts from tests/sdd/facts/quanta_glia.fact" << std::endl;

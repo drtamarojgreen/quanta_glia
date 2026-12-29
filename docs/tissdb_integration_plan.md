@@ -85,7 +85,7 @@ Add optional settings to `glia::config::Config` (`src/config/config.h`, `src/con
 ---
 
 ## Verification Plan (Zero Violations, Zero New Bypasses)
-1. **Unit tests (`test/test_tissdb_store.cpp`):**
+1. **Unit tests (`tests/unit/test_tissdb_store.cpp`):**
    - JSON serialization/deserialization round-trips, URL parser, SHA-256 dedupe, and `FilesystemKnowledgeStore` parity.
    - Local loopback mock HTTP server test exercising `TissDbKnowledgeStore` (`ping`, `ensureSchema`, `upsertDocument`, `listDocuments`, `upsertAnnotation`, `removeRepo`, `queryRaw`, timeout handling).
 2. **BDD tests (`tests/bdd/test_kb_tissdb_bdd.py`):**

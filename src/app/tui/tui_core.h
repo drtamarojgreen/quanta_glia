@@ -15,7 +15,8 @@ enum class TuiView {
     Dashboard, Workspace, Notifications, AuditTrail, Explorer,
     Plugins, Changelog, History, Diff,
     Settings, Analytics, Alerts, Benchmarks,
-    Container, Planning
+    Container, Planning, Taskbox, Workflows,
+    Sips, VisionLint  // at the end, as bookmarks are saved by number
 };
 
 struct Toast {

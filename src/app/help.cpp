@@ -22,8 +22,12 @@ const std::map<std::string, std::vector<std::string>>& arguments() {
         {"quick-commit", {"[\"message\"]"}},
         {"remove-binaries", {"[path] [--dry-run] [--yes|-y]"}},
         {"review", {"[file|wildcard]", "store \"term1\" \"term2\"", "add \"term3\""}},
+        {"sip", {"", "start NAME_sip OBJECTIVE [--limit 10m]", "test [--limit 30s] -- COMMAND [ARGUMENTS]",
+                 "done --artifacts FILES", "stop REASON"}},
+        {"sips", {"[FILE|DIRECTORY] [--porcelain]"}},
         {"taskbox", {"[list]", "store \"*1\" \"path\"", "compare [*1 *2]", "search \"keyword\" [*1 *2]",
                      "context \"keyword\" [*1 *2]"}},
+        {"update-local", {"[SOURCE LOCAL] [--dry-run] [--yes|-y] [--remove-many] [--message TEXT]"}},
         {"workflow", {"[ACTION ...]", "--repo URL [--commit SHA] [--template NAME] [ACTION ...]"}},
     };
     return list;
@@ -50,7 +54,8 @@ glia::core::CommandResult showHelp(CommandRegistry& registry, const std::string&
                   << "  " << program << "                      Open the dashboard\n"
                   << "  " << program << " COMMAND [ARGUMENTS]  Run a command\n"
                   << "  " << program << " COMMAND --help       Show a command's arguments, without running it\n"
-                  << "  " << program << " --help, -h, help     Show this message\n\nCommands:\n";
+                  << "  " << program << " --help, -h, help     Show this message\n"
+                  << "  " << program << " --version            Print the version\n\nCommands:\n";
         auto names = registry.listCommands();
         std::sort(names.begin(), names.end());
         for (const auto& name : names) {

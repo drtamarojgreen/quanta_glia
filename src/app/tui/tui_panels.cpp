@@ -288,6 +288,8 @@ Panel workspace(const PanelSpace& space, const Style& style, const Workspace& da
     panel.side.push_back({tr("Summary"), summary});
 
     std::vector<std::string> actions;
+    actions.push_back(link("update-local", tr("Mirror a source directory into a local repository, then ask to commit."),
+                           style.paint(&Theme::navActive, padText(fitText(" U " + tr("Update Local"), space.side), space.side))));
     const std::vector<std::pair<std::string, std::string>> buttons = {
         {"workspace-sync", tr("Fetch and rebase every repository. Asks first.")},
         {"workspace-status", tr("Print the status of every repository.")},

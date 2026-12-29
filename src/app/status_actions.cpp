@@ -228,6 +228,8 @@ void StatusCommand::addFileMenu(Frame& frame) const {
     add(kSaveConfigurationAs, tr("Save As..."), tr("Save the configuration under another name."));
     add(kSelectPlugins, tr("Plugins..."), tr("Select which plugins are on."));
     add(kClearConfiguration, tr("Clear..."), tr("Empty the Container fields and restore the default settings. Asks first."));
+    // The same as Session > Quit, where a File menu usually has it too.
+    add("Q", tr("Quit"), tr("Leave glia. Asks first."));
 }
 
 void StatusCommand::addMacroMenu(Frame& frame) const {
@@ -289,7 +291,8 @@ bool StatusCommand::menuAction(std::string& input, const std::string& place, con
     else if (key == kPlayMacro) playMacro();
     else if (key == kRecordMacro) {
         // The Palette and the other pages that close are left first, and start from the panel under them.
-        const bool lasts = place == "Glia" || place == "Container" || place == "Plan" || place == "(Vim)";
+        const bool lasts = place == "Glia" || place == "Container" || place == "Plan" || place == "Taskbox" ||
+                           place == "Workflows" || place == "Sips" || place == "VisionLint" || place == "(Vim)";
         if (!m_menuMacro.recording() && !lasts) return false;
         recordMacro(place, startKey);
     } else return false;
@@ -553,6 +556,15 @@ std::optional<std::string> StatusCommand::browseFor(const std::string& id, const
         request.mode = browser::Mode::Create;
         request.extensions = {".md", ".markdown", ".txt"};
         if (typed.empty() && m_planning) typed = m_planning->filePath().string();
+    } else if (id == "Update Local: source directory" || id == "Update Local: local directory" || id == "VisionLint source directory") {
+        request.title = tr(id);
+        request.takesFolders = true;
+    } else if (id == "Sorrel checkouts file") {
+        request.title = tr(id);
+        request.takesFolders = true;
+        request.extensions = {".md"};
+    } else if (id == "VisionLint log file") {
+        request.title = tr(id);
     } else if (id == "Enter filename (or leave blank for default)") {
         request.title = tr("Export to");
         request.action = tr("Save");
@@ -587,8 +599,10 @@ std::optional<std::string> StatusCommand::browseFor(const std::string& id, const
         }
         if (!typed.empty()) {
             const fs::path full(host.resolve(m_startDirectory, typed));
-            request.folder = full.parent_path().string();
-            request.name = full.filename().string();
+            std::error_code error;
+            const bool folder = request.takesFolders && fs::is_directory(full, error);
+            request.folder = folder ? full.string() : full.parent_path().string();
+            if (!folder) request.name = full.filename().string();
         }
     }
     const auto picked = browser::browse(*m_screen, source, std::move(request));
@@ -715,6 +729,14 @@ bool StatusCommand::allowStep(const MacroStep& step) {
     } else if (step.kind == Kind::Prompt && step.place == "Enter filename (or leave blank for default)") {
         question = tr("The macro writes an export to a file.");
         target = "\n" + printable(step.value.empty() ? "glia_export_*" : step.value);
+    } else if ((step.kind == Kind::Prompt && !trim(step.value).empty() &&
+                (startsWith(step.place, "Update Local: ") || startsWith(step.place, "VisionLint ") ||
+                 step.place == "Sorrel checkouts file")) ||
+               (step.kind == Kind::Input && step.place == "Sips" && startsWith(step.value, "file:")) ||
+               (step.kind == Kind::Input && step.place == "VisionLint" &&
+                (startsWith(step.value, "log:") || startsWith(step.value, "src:")))) {
+        question = tr("The macro gives a path to Sips, VisionLint or Update Local.");
+        target = "\n" + printable(step.value);
     } else if (step.kind == Kind::Input && startsWith(step.value, kOpenPrefix)) {
         question = tr("The macro opens a file in Diff.");
         target = "\n" + printable(step.value.substr(kOpenPrefix.size()));

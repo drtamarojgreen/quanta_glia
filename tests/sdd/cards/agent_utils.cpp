@@ -5,6 +5,7 @@
 #include <string>
 #include <map>
 #include "../cpp/util/fact_utils.h"
+#include "../cpp/util/sandbox.h"
 
 namespace fs = std::filesystem;
 using namespace Sorrel::Sdd::Util;
@@ -36,6 +37,11 @@ void logging_setup_verification_card(const std::map<std::string, std::string>& f
 }
 
 int main() {
+    if (!std::filesystem::is_regular_file("tests/sdd/facts/agent_utils.fact")) {
+        std::cerr << "Error: tests/sdd/facts/agent_utils.fact isn't here. Run this from the root of the repository." << std::endl;
+        return 1;
+    }
+    const Sandbox sandbox;
     auto facts = FactReader::readFacts("tests/sdd/facts/agent_utils.fact");
     if (facts.empty()) {
         std::cerr << "Error: Could not read facts from tests/sdd/facts/agent_utils.fact" << std::endl;

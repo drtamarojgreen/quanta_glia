@@ -20,6 +20,9 @@ public:
     std::vector<std::string> searchPaths;
     int maxDepth;
     int maxLinesPerFile;
+    int ageThresholdDays;     // pruning.age_threshold_days
+    bool ageThresholdSet;     // then nothing younger is archived or removed
+    bool ageThresholdValid;   // otherwise nothing is pruned at all
     double alertHealthMin;
     int alertFailureLimit;
     std::vector<std::string> targetTopics;

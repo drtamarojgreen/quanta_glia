@@ -78,7 +78,7 @@ To add a new validator:
 1.  Add a new `if t == 'my_new_validator':` block to `run_evaluation_point` in `evaluators.py`.
 2.  Implement your logic within this block, reading any necessary values from `p` (the `params` dictionary).
 3.  Return a `(bool, str)` tuple indicating pass/fail and a diagnostic note.
-4.  Add corresponding unit tests to `tests/unit/test_research_integration.py`.
+4.  Add corresponding unit tests to `tests/e2e/test_research_integration.py`.
 
 ## 7. Future Enhancements
 
