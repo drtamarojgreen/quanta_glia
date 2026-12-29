@@ -12,13 +12,15 @@
 //
 // What the source's ignore rules match is neither copied nor removed, and nor are compiled files
 // that the local repository doesn't track, or what is in a submodule. A file with uncommitted
-// changes in the local repository is left and listed, as it couldn't be got back.
+// changes in the local repository is left and listed, as it couldn't be got back. Nor are links
+// changed in a repository that checks them out as files (core.symlinks=false, as on Windows), nor
+// files renamed only in letter case in one that ignores case (core.ignorecase=true).
 //
 // Nothing is written to the source, nor anywhere before apply. Nothing is fetched or pushed.
 namespace glia::util::update {
 
 enum class Action { Add, Replace, Remove, Ready };
-enum class Reason { Uncommitted, Blocked, Ignored, Artifact, Submodule, Hidden };
+enum class Reason { Uncommitted, Blocked, Ignored, Artifact, Submodule, Hidden, Link, Case };
 
 struct Change {
     Action action;

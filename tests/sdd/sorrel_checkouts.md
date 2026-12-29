@@ -577,3 +577,243 @@
 - Measurement: sip_duration_seconds = 220, test_exit_code = 0, test_runs = 1, test_failures = 0, test_total_ms = 214915
 - Notes: Targeted test: bash ../regress7.sh
 - Observation: readme_changelog_delivery_sip = 1
+
+- Artifacts: src/util/local_update.cpp, src/util/local_update.h
+- Started: 2026-12-29T20:54:09Z
+- Completed: 2026-12-29T20:55:32Z
+- Duration: 1m 23s
+- Measurement: sip_duration_seconds = 83, test_exit_code = 0, test_runs = 1, test_failures = 0, test_total_ms = 644
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/symcheck.sh
+- Observation: update_local_symlinks_sip = 1
+
+- Artifacts: src/util/local_update.cpp, src/util/local_update.h
+- Started: 2026-12-29T20:55:44Z
+- Completed: 2026-12-29T20:56:53Z
+- Duration: 1m 09s
+- Measurement: sip_duration_seconds = 69, test_exit_code = 0, test_runs = 1, test_failures = 0, test_total_ms = 663
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/casecheck.sh
+- Observation: update_local_case_sip = 1
+
+- Artifacts: install.ps1
+- Started: 2026-12-29T20:57:28Z
+- Completed: 2026-12-29T20:58:11Z
+- Duration: 43s
+- Measurement: sip_duration_seconds = 43, test_exit_code = 0, test_runs = 3, test_failures = 1, test_total_ms = 5329
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/gencheck.sh
+- Observation: install_ps1_generator_sip = 1
+
+- Artifacts: src/util/json_value.h, src/util/json_value.cpp, src/util/http_client.h, src/util/http_client.cpp, src/util/tissdb_client.h, src/util/tissdb_client.cpp, tests/unit/test_tissdb.cpp, CMakeLists.txt, Makefile, .gitignore
+- Started: 2026-12-29T21:00:56Z
+- Completed: 2026-12-29T21:03:44Z
+- Duration: 2m 48s
+- Measurement: sip_duration_seconds = 168, test_exit_code = 0, test_runs = 2, test_failures = 1, test_total_ms = 6968
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/clientcheck.sh
+- Observation: tissdb_client_sip = 1
+
+- Artifacts: src/util/tissdb_store.h, src/util/tissdb_store.cpp, tests/unit/test_tissdb.cpp, CMakeLists.txt, Makefile
+- Started: 2026-12-29T21:05:44Z
+- Completed: 2026-12-29T21:06:01Z
+- Duration: 17s
+- Measurement: sip_duration_seconds = 17, test_exit_code = 0, test_runs = 1, test_failures = 0, test_total_ms = 5316
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/storecheck.sh
+- Observation: tissdb_store_sip = 1
+
+- Artifacts: src/util/tissdb_service.h, src/util/tissdb_service.cpp, tests/unit/test_tissdb.cpp, CMakeLists.txt, Makefile
+- Started: 2026-12-29T21:06:14Z
+- Completed: 2026-12-29T21:07:55Z
+- Duration: 1m 41s
+- Measurement: sip_duration_seconds = 101, test_exit_code = 0, test_runs = 1, test_failures = 0, test_total_ms = 503
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/servicecheck.sh
+- Observation: tissdb_service_sip = 1
+
+- Artifacts: src/util/data_files.h, src/util/data_files.cpp, src/util/xml_parser.h, src/util/xml_parser.cpp, src/util/bypass.h, src/app/glia_qtl_cmd.cpp, src/util/tissdb_service.h, src/util/tissdb_service.cpp, src/app/tissdb_plugin.h, src/app/tissdb_plugin.cpp, src/app/glia_main.cpp, CMakeLists.txt, Makefile
+- Started: 2026-12-29T21:08:04Z
+- Completed: 2026-12-29T21:11:03Z
+- Duration: 2m 59s
+- Measurement: sip_duration_seconds = 179, test_exit_code = 0, test_runs = 2, test_failures = 0, test_total_ms = 4771
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/readcheck.sh
+- Observation: tissdb_reads_sip = 1
+
+- Artifacts: src/app/tissdb_plugin.h, src/app/tissdb_plugin.cpp, src/app/glia_tissdb_cmd.h, src/app/glia_tissdb_cmd.cpp, src/app/glia_main.cpp, src/util/tissdb_store.cpp, src/util/tissdb_service.cpp, data/rules.xml, CMakeLists.txt, Makefile
+- Started: 2026-12-29T21:11:28Z
+- Completed: 2026-12-29T21:19:12Z
+- Duration: 7m 44s
+- Measurement: sip_duration_seconds = 464, test_exit_code = 0, test_runs = 3, test_failures = 2, test_total_ms = 225716
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/installcheck2.sh
+- Observation: tissdb_install_sip = 1
+
+- Artifacts: none, the sip was stopped
+- Started: 2026-12-29T21:19:16Z
+- Stopped: 2026-12-29T21:30:13Z
+- Duration: 10m 57s
+- Measurement: sip_duration_seconds = 657, test_runs = 2, test_failures = 2
+- Notes: The page's test reached its time limit: the whole install through the dashboard hung somewhere. The 84 other plugin scenarios passed. Split: the dashboard install gets a sip of its own
+- Observation: tissdb_plugins_page_sip = 0
+
+- Artifacts: src/app/status_actions.cpp, src/app/status_cmd.h, src/app/tissdb_plugin.cpp, src/util/tissdb_store.cpp, src/util/tissdb_service.cpp, tests/bdd/test_tissdb_plugin_bdd.py, CMakeLists.txt, Makefile
+- Started: 2026-12-29T21:33:11Z
+- Completed: 2026-12-29T21:33:30Z
+- Duration: 19s
+- Measurement: sip_duration_seconds = 19, test_exit_code = 0, test_runs = 1, test_failures = 0, test_total_ms = 14738
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/pagecheck.sh
+- Observation: tissdb_dashboard_install_sip = 1
+
+- Artifacts: data/locales/en.inc, data/locales/es.inc, data/locales/fr.inc, data/locales/de.inc, data/locales/zh.inc, data/locales/ja.inc
+- Started: 2026-12-29T21:33:56Z
+- Completed: 2026-12-29T21:34:08Z
+- Duration: 12s
+- Measurement: sip_duration_seconds = 12, test_exit_code = 0, test_runs = 1, test_failures = 0, test_total_ms = 8634
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/catalogcheck.sh
+- Observation: tissdb_catalogs_sip = 1
+
+- Artifacts: CMakeLists.txt
+- Started: 2026-12-29T21:34:18Z
+- Completed: 2026-12-29T21:35:31Z
+- Duration: 1m 13s
+- Measurement: sip_duration_seconds = 73, test_exit_code = 0, test_runs = 2, test_failures = 1, test_total_ms = 44768
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/wincheck.sh
+- Observation: tissdb_windows_build_sip = 1
+
+- Artifacts: none, the sip was stopped
+- Started: 2026-12-29T21:35:41Z
+- Stopped: 2026-12-29T21:41:23Z
+- Duration: 5m 42s
+- Measurement: sip_duration_seconds = 342, test_runs = 3, test_failures = 3
+- Notes: Docs written, built-in changelog and anchors verified; the check of glia --help failed 3 times on test-side mistakes (Release asserts, explicit anchors, help format). The remaining command checks get a sip of their own
+- Observation: tissdb_docs_sip = 0
+
+- Artifacts: README.md, docs/instructions.md, CHANGELOG.md, src/app/tui/tui_core.cpp
+- Started: 2026-12-29T21:41:28Z
+- Completed: 2026-12-29T21:41:31Z
+- Duration: 3s
+- Measurement: sip_duration_seconds = 3, test_exit_code = 0, test_runs = 1, test_failures = 0, test_total_ms = 422
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/doccheck.sh
+- Observation: tissdb_docs_commands_sip = 1
+
+- Artifacts: none, the sip was stopped
+- Started: 2026-12-29T21:42:00Z
+- Stopped: 2026-12-29T21:53:24Z
+- Duration: 11m 24s
+- Measurement: sip_duration_seconds = 684, test_runs = 1, test_failures = 1
+- Notes: The data is to be kept as records, not documents. The store is redesigned, so the suites run again after it
+- Observation: delivery_regression_sip = 0
+
+- Artifacts: src/util/tissdb_store.h, src/util/tissdb_store.cpp, src/util/tissdb_client.h, src/util/tissdb_client.cpp, src/util/xml_parser.h, src/util/xml_parser.cpp, tests/unit/test_tissdb.cpp, CMakeLists.txt, Makefile
+- Started: 2026-12-29T21:53:26Z
+- Completed: 2026-12-29T22:02:45Z
+- Duration: 9m 19s
+- Measurement: sip_duration_seconds = 559, test_exit_code = 0, test_runs = 2, test_failures = 1, test_total_ms = 13484
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/recordscheck.sh
+- Observation: tissdb_records_sip = 1
+
+- Artifacts: src/util/data_files.h, src/util/data_files.cpp, src/util/bypass.h, src/app/glia_qtl_cmd.cpp, src/app/tissdb_plugin.cpp
+- Started: 2026-12-29T22:03:09Z
+- Completed: 2026-12-29T22:03:21Z
+- Duration: 12s
+- Measurement: sip_duration_seconds = 12, test_exit_code = 0, test_runs = 1, test_failures = 0, test_total_ms = 9405
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/readcheck2.sh
+- Observation: tissdb_record_reads_sip = 1
+
+- Artifacts: src/app/tissdb_plugin.cpp, src/app/glia_tissdb_cmd.cpp, tests/bdd/test_tissdb_plugin_bdd.py
+- Started: 2026-12-29T22:03:39Z
+- Completed: 2026-12-29T22:05:33Z
+- Duration: 1m 54s
+- Measurement: sip_duration_seconds = 114, test_exit_code = 0, test_runs = 1, test_failures = 0, test_total_ms = 100463
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/flowscheck.sh
+- Observation: tissdb_records_flows_sip = 1
+
+- Artifacts: README.md, docs/instructions.md, CHANGELOG.md, src/app/tui/tui_core.cpp
+- Started: 2026-12-29T22:05:37Z
+- Completed: 2026-12-29T22:06:52Z
+- Duration: 1m 15s
+- Measurement: sip_duration_seconds = 75, test_exit_code = 0, test_runs = 1, test_failures = 0, test_total_ms = 45128
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/doccheck.sh
+- Observation: tissdb_records_docs_sip = 1
+
+- Artifacts: src/util/http_client.cpp, src/util/tissdb_client.cpp, src/util/tissdb_service.cpp, src/util/tissdb_store.cpp, src/app/tissdb_plugin.cpp, src/app/status_actions.cpp
+- Started: 2026-12-29T22:07:29Z
+- Completed: 2026-12-29T22:27:52Z
+- Duration: 20m 23s
+- Measurement: sip_duration_seconds = 1223, test_exit_code = 0, test_runs = 2, test_failures = 1, test_total_ms = 958462
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/final.sh
+- Observation: delivery_records_regression_sip = 1
+
+- Artifacts: src/app/tui/tui_screen.cpp, data/locales/en.inc, data/locales/es.inc, data/locales/fr.inc, data/locales/de.inc, data/locales/zh.inc, data/locales/ja.inc
+- Started: 2026-12-29T22:34:52Z
+- Completed: 2026-12-29T22:36:48Z
+- Duration: 1m 56s
+- Measurement: sip_duration_seconds = 116, test_exit_code = 0, test_runs = 1, test_failures = 0, test_total_ms = 68939
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/scrollcheck.sh
+- Observation: windows_popup_scroll_sip = 1
+
+- Artifacts: /home/me/Uploads/tissdb.patch
+- Started: 2026-12-29T22:36:58Z
+- Completed: 2026-12-29T22:40:01Z
+- Duration: 3m 03s
+- Measurement: sip_duration_seconds = 183, test_exit_code = 0, test_runs = 1, test_failures = 0, test_total_ms = 79205
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/patchcheck.sh
+- Observation: tissdb_patch_sip = 1
+
+- Artifacts: install.sh, src/app/glia_tissdb_cmd.cpp, data/rules.xml
+- Started: 2026-12-29T22:40:28Z
+- Completed: 2026-12-29T22:45:04Z
+- Duration: 4m 36s
+- Measurement: sip_duration_seconds = 276, test_exit_code = 0, test_runs = 1, test_failures = 0, test_total_ms = 158812
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/installflagcheck.sh
+- Observation: install_sh_tissdb_sip = 1
+
+- Artifacts: install.ps1
+- Started: 2026-12-29T22:45:15Z
+- Completed: 2026-12-29T22:49:20Z
+- Duration: 4m 05s
+- Measurement: sip_duration_seconds = 245, test_exit_code = 0, test_runs = 1, test_failures = 0, test_total_ms = 177781
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/installflagcheck_ps1.sh
+- Observation: install_ps1_tissdb_sip = 1
+
+- Artifacts: README.md, docs/instructions.md, CHANGELOG.md, src/app/tui/tui_core.cpp, docs/tissdb_install_flag_design.md
+- Started: 2026-12-29T22:49:24Z
+- Completed: 2026-12-29T22:50:17Z
+- Duration: 53s
+- Measurement: sip_duration_seconds = 53, test_exit_code = 0, test_runs = 1, test_failures = 0, test_total_ms = 20283
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/doccheck.sh
+- Observation: install_flag_docs_sip = 1
+
+- Artifacts: src/app/glia_tissdb_cmd.cpp
+- Started: 2026-12-29T22:50:23Z
+- Completed: 2026-12-29T23:06:04Z
+- Duration: 15m 41s
+- Measurement: sip_duration_seconds = 941, test_exit_code = 0, test_runs = 2, test_failures = 1, test_total_ms = 893108
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/final.sh
+- Observation: delivery_install_flag_sip = 1
+
+- Artifacts: src/util/tissdb_store.h, src/util/tissdb_store.cpp, tests/unit/test_tissdb.cpp
+- Started: 2026-12-29T23:08:51Z
+- Completed: 2026-12-29T23:11:08Z
+- Duration: 2m 17s
+- Measurement: sip_duration_seconds = 137, test_exit_code = 0, test_runs = 1, test_failures = 0, test_total_ms = 7953
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/recordscheck.sh
+- Observation: app_records_sip = 1
+
+- Artifacts: src/util/app_files.h, src/util/app_files.cpp, src/util/user_files.cpp, src/util/tissdb_store.h, src/util/tissdb_store.cpp, src/util/tissdb_service.cpp, src/util/i18n.cpp, src/app/tissdb_plugin.cpp, src/app/main.cpp, src/app/glia_workflow_cmds.cpp, src/app/tui/tui_workflows.cpp, src/app/tui/tui_planning.cpp, src/app/tui/tui_taskbox.h, src/app/tui/tui_taskbox.cpp, src/trigger/trigger.cpp, src/core/state.h, src/core/state.cpp, src/audit/audit.cpp, src/app/status_cmd.cpp, CMakeLists.txt, Makefile
+- Started: 2026-12-29T23:11:08Z
+- Completed: 2026-12-29T23:15:33Z
+- Duration: 4m 25s
+- Measurement: sip_duration_seconds = 265, test_exit_code = 0, test_runs = 2, test_failures = 1, test_total_ms = 11457
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/appcheck.sh
+- Observation: app_files_layer_sip = 1
+
+- Artifacts: src/app/tissdb_plugin.cpp, src/app/glia_tissdb_cmd.cpp
+- Started: 2026-12-29T23:15:47Z
+- Completed: 2026-12-29T23:17:22Z
+- Duration: 1m 35s
+- Measurement: sip_duration_seconds = 95, test_exit_code = 0, test_runs = 2, test_failures = 1, test_total_ms = 10089
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/lifecyclecheck.sh
+- Observation: app_files_lifecycle_sip = 1
+
+- Artifacts: README.md, docs/instructions.md, CHANGELOG.md, src/app/tui/tui_core.cpp, src/util/app_files.cpp, src/util/tissdb_store.cpp, tests/unit/test_tissdb.cpp, tests/bdd/test_tissdb_plugin_bdd.py, CMakeLists.txt, Makefile
+- Started: 2026-12-29T23:17:32Z
+- Completed: 2026-12-29T23:19:23Z
+- Duration: 1m 51s
+- Measurement: sip_duration_seconds = 111, test_exit_code = 0, test_runs = 1, test_failures = 0, test_total_ms = 42001
+- Notes: Targeted test: bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/doccheck.sh
+- Observation: app_files_docs_sip = 1

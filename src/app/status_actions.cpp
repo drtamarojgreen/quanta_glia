@@ -1,8 +1,10 @@
 // What the File and Macro menus do in a terminal.
 #include "status_cmd.h"
+#include "tissdb_plugin.h"
 #include "tui/tui_browser.h"
 #include "tui/tui_configuration.h"
 #include "../core/state.h"
+#include "../util/data_files.h"
 #include "../util/fs_utils.h"
 #include "../util/i18n.h"
 #include "../util/string_utils.h"
@@ -38,6 +40,7 @@ const std::string kSaveMacro = "K";
 
 const std::string kMenuPrefix = "nav:";
 const std::string kPluginPrefix = "plugin:";
+const std::string kTissdbRow = "plugin:tissdb";
 
 // A kind of file that the menus save and load.
 struct FileKind {
@@ -85,6 +88,84 @@ bool agree(Screen& screen, const std::string& title, const std::string& text, co
                                                            {"y", yes, tr("Go ahead."), true}});
     return answer == "y";
 }
+
+// Lines wrapped to the width, keeping the blank ones.
+std::string paragraphs(const std::string& text, int width) {
+    std::string wrapped;
+    std::istringstream lines(text);
+    bool first = true;
+    for (std::string line; std::getline(lines, line); first = false) {
+        if (!first) wrapped += "\n";
+        const auto rows = wrapWords(printable(line), width);
+        for (size_t i = 0; i < rows.size(); ++i) wrapped += (i ? "\n" : "") + rows[i];
+    }
+    return wrapped;
+}
+
+// The TissDB plugin's questions as dialogs, and its steps on the help line and in the
+// notifications. Without a terminal, as plain lines.
+class DialogConversation : public tissdb_plugin::Conversation {
+public:
+    DialogConversation(Screen& screen, NotificationCenter& notifications, std::function<Frame()> page)
+        : m_screen(screen), m_notifications(notifications), m_page(std::move(page)) {}
+
+    std::string choose(const std::string& title, const std::string& text, const std::vector<tissdb_plugin::Choice>& choices) override {
+        std::vector<PopupButton> buttons;
+        for (const auto& choice : choices) buttons.push_back({choice.key, choice.label, choice.help, false});
+        // The first button is what Esc picks, so it is the one that goes back.
+        std::stable_partition(buttons.begin(), buttons.end(), [](const PopupButton& button) {
+            const bool back = button.key == "c";
+            return back;
+        });
+        if (buttons.size() > 1) buttons.back().main = true;
+        if (m_screen.interactive) return m_screen.choose(title, paragraphs(text, m_screen.popupColumns()), buttons);
+        std::cout << title << "\n" << text << "\n";
+        std::string keys;
+        for (const auto& button : buttons) {
+            std::cout << "  " << button.key << ": " << button.label << "\n";
+            keys += (keys.empty() ? "" : "/") + button.key;
+        }
+        std::string next;
+        const auto typed = m_screen.askField(tr("Choice") + " (" + keys + ")", "", next);
+        if (!typed) return "";
+        for (const auto& button : buttons) {
+            if (button.key == trim(*typed)) return button.key;
+        }
+        return "";
+    }
+
+    std::optional<std::string> ask(const std::string& title, const std::string& help, const std::string&) override {
+        std::string next;
+        const auto typed = m_screen.askField(title, help, next, false, true);
+        if (!next.empty()) return std::nullopt;
+        return typed;
+    }
+
+    void step(int number, int total, const std::string& text) override {
+        const std::string line = tr("Step {0} of {1}: {2}", {std::to_string(number), std::to_string(total), text});
+        m_notifications.add("TissDB: " + line, "INFO");
+        if (!m_screen.interactive) {
+            std::cout << line << "\n";
+            return;
+        }
+        Frame busy = m_page();
+        busy.help = line;
+        m_screen.show(busy);
+    }
+
+    void tell(const std::string& title, const std::string& text) override {
+        if (!m_screen.interactive) {
+            std::cout << title << "\n" << text << "\n";
+            return;
+        }
+        m_screen.choose(title, paragraphs(text, m_screen.popupColumns()), {{"n", tr("Close"), tr("Go back."), true}});
+    }
+
+private:
+    Screen& m_screen;
+    NotificationCenter& m_notifications;
+    std::function<Frame()> m_page;
+};
 
 // As the browser writes a folder, so that the two can be compared.
 std::string folderPath(const fs::path& path) {
@@ -637,9 +718,22 @@ void StatusCommand::selectPlugins() {
     const Frame page = m_screen->page();
     const Style style = m_screen->style();
     auto off = m_pluginsOff;
+    const bool tissdbOn = tissdb_plugin::isOn();
+    bool tissdbWanted = tissdbOn;
     const auto dialog = [&] {
         const int width = std::min(70, m_screen->popupColumns());
         std::ostringstream body;
+        // Built into glia: turning it on installs TissDB, and off exports the database.
+        body << style.paint(&Theme::header, tr("Built in")) << "\n";
+        const std::string tissdbHelp = tr("{0}: x, Space or Enter turns it on or off.", {tissdb_plugin::kName});
+        body << link(kTissdbRow, tissdbHelp, padText(fitText((tissdbWanted ? "[x] " : "[ ] ") + std::string(tissdb_plugin::kName), width), width)) << "\n";
+        for (const auto& row : wrapText(tr("Keep the data directory in a TissDB database."), std::max(4, width - 6))) {
+            body << "      " << style.paint(&Theme::dim, row) << "\n";
+        }
+        for (const auto& row : wrapText(printable(tissdb_plugin::describe()), std::max(4, width - 6))) {
+            body << "      " << style.paint(&Theme::dim, row) << "\n";
+        }
+        body << "\n" << style.paint(&Theme::header, tr("Installed")) << "\n";
         for (size_t i = 0; i < m_plugins.size(); ++i) {
             const auto& plugin = m_plugins[i];
             const std::string box = off.count(plugin.name) > 0 ? "[ ] " : "[x] ";
@@ -661,15 +755,10 @@ void StatusCommand::selectPlugins() {
         Popup popup;
         popup.title = tr("Plugins");
         popup.body = body.str();
-        if (m_plugins.empty()) {
-            popup.buttons = {{"n", tr("Close"), tr("Go back."), true}};
-            popup.focus = "n";
-        } else {
-            popup.buttons = {{"n", tr("Cancel"), tr("Go back. Nothing is changed."), false},
-                             {"a", tr("All or none"), tr("Turn every plugin on, or off if they all are on."), false},
-                             {"y", tr("Apply"), tr("Use the selection now and from now on."), true}};
-            popup.focus = kPluginPrefix + "0";
-        }
+        popup.buttons = {{"n", tr("Cancel"), tr("Go back. Nothing is changed."), false}};
+        if (!m_plugins.empty()) popup.buttons.push_back({"a", tr("All or none"), tr("Turn every plugin on, or off if they all are on."), false});
+        popup.buttons.push_back({"y", tr("Apply"), tr("Use the selection now and from now on."), true});
+        popup.focus = m_plugins.empty() ? kTissdbRow : kPluginPrefix + "0";
         Frame frame = page;
         frame.popup = popup;
         frame.fields.clear();
@@ -687,10 +776,15 @@ void StatusCommand::selectPlugins() {
             if (allOn) {
                 for (const auto& plugin : m_plugins) off.insert(plugin.name);
             }
-        } else if ((key == "y" || key == "Y") && !m_plugins.empty()) {
+        } else if (key == "y" || key == "Y") {
             m_screen->show(page);
             // What one runs can be out of view in the dialog, so turning one on asks with all of it.
-            if (off == m_pluginsOff || setPluginsOff(off, tr("Plugins"))) return;
+            if (off != m_pluginsOff && !setPluginsOff(off, tr("Plugins"))) continue;
+            if (tissdbWanted != tissdbOn) switchTissdb(tissdbWanted, [&] { const Frame shown = page; return shown; });
+            m_screen->show(page);
+            return;
+        } else if (key == kTissdbRow) {
+            tissdbWanted = !tissdbWanted;
         } else if (startsWith(key, kPluginPrefix)) {
             for (size_t i = 0; i < m_plugins.size(); ++i) {
                 if (key != kPluginPrefix + std::to_string(i)) continue;
@@ -699,6 +793,19 @@ void StatusCommand::selectPlugins() {
         }
     }
     m_screen->show(page);
+}
+
+// Installs TissDB or restores it, or exports it and turns it off, telling each step.
+void StatusCommand::switchTissdb(bool on, const std::function<Frame()>& page) {
+    const auto raw = m_screen->hold();
+    DialogConversation conversation(*m_screen, *m_notifications, page);
+    const auto outcome = on ? tissdb_plugin::turnOn(conversation, glia::util::findRepoRoot()) : tissdb_plugin::turnOff(conversation);
+    if (!outcome.problem.empty()) m_notifications->add(std::string("TissDB plugin: couldn't turn it ") + (on ? "on" : "off"), "ERROR");
+    else if (outcome.changed) m_notifications->add(std::string("TissDB plugin turned ") + (on ? "on" : "off"), "SUCCESS");
+    else m_notifications->add("TissDB plugin: nothing was changed", "INFO");
+    // Reads of the data directory go to the database, or to the files, from now on.
+    glia::util::data::setSource(nullptr);
+    tissdb_plugin::useDatabase();
 }
 
 // A loaded macro can be someone else's, so it asks before what writes without asking.

@@ -1,4 +1,5 @@
 #include "state.h"
+#include "../util/app_files.h"
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -61,8 +62,7 @@ std::string State::get(const std::string& key, const std::string& defaultVal) {
 }
 
 void State::save(const std::string& path) {
-    std::ofstream out(path);
-    if (!out.is_open()) return;
+    std::ostringstream out;
     out << "{\n";
     for (auto it = data().begin(); it != data().end(); ++it) {
         out << "  \"" << escapeJson(it->first) << "\": \"" << escapeJson(it->second) << "\"";
@@ -70,9 +70,22 @@ void State::save(const std::string& path) {
         out << "\n";
     }
     out << "}\n";
+    // To TissDB while its plugin keeps the repository's state.
+    if (glia::util::appfiles::held(path)) {
+        glia::util::appfiles::write(path, out.str());
+        return;
+    }
+    std::ofstream file(path);
+    if (file.is_open()) file << out.str();
 }
 
 void State::load(const std::string& path) {
+    if (glia::util::appfiles::held(path)) {
+        std::string held;
+        bool exists = false;
+        if (glia::util::appfiles::read(path, held, exists).empty() && exists && held.size() <= kMaxStateBytes) parse(held);
+        return;
+    }
     std::error_code ec;
     if (!std::filesystem::is_regular_file(path, ec)) return;
     const auto size = std::filesystem::file_size(path, ec);
@@ -81,7 +94,10 @@ void State::load(const std::string& path) {
     std::ifstream file(path);
     if (!file.is_open()) return;
     std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    parse(content);
+}
 
+void State::parse(const std::string& content) {
     size_t pos = 0;
     while (pos < content.size()) {
         while (pos < content.size() && content[pos] != '"') ++pos;

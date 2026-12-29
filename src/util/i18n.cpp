@@ -1,4 +1,5 @@
 #include "i18n.h"
+#include "app_files.h"
 #include "fs_utils.h"
 #include "string_utils.h"
 #include "../platform/platform.h"
@@ -304,12 +305,16 @@ bool setLanguage(const std::string& wanted) {
 
 void usePreferredLanguage() {
     if (setLanguage(platform::Environment::getVar("GLIA_LANG"))) return;
-    if (setLanguage(readFile(homeFile("language")))) return;
+    std::string chosen;
+    bool exists = false;
+    appfiles::read(homeFile("language"), chosen, exists);
+    if (setLanguage(trim(chosen))) return;
     if (setLanguage(systemLocale())) return;
     setLanguage("en");
 }
 
 bool saveLanguage() {
+    if (appfiles::held(homeFile("language"))) return appfiles::write(homeFile("language"), language().code + "\n").empty();
     std::error_code error;
     std::filesystem::create_directories(gliaHome(), error);
     std::ofstream file(homeFile("language"), std::ios::trunc);

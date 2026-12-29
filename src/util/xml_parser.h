@@ -22,6 +22,8 @@ struct XmlNode {
 class XmlParser {
 public:
     static std::shared_ptr<XmlNode> parse(const std::string& path);
+    // XML that is already read, as the TissDB plugin has it.
+    static std::shared_ptr<XmlNode> parseText(const std::string& content);
 private:
     static std::shared_ptr<XmlNode> parseElement(const std::string& xml, size_t& pos);
     static void skipWhitespace(const std::string& xml, size_t& pos);

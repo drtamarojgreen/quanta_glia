@@ -1,4 +1,5 @@
 #include "tui_taskbox.h"
+#include "../../util/app_files.h"
 #include "tui_planning.h"
 #include "../glia_workflow_cmds.h"
 #include "../../util/i18n.h"
@@ -318,17 +319,20 @@ bool Taskbox::load(const std::string& path) {
     m_path = path.empty() ? fs::path(defaultFilePath()) : fs::path(path);
     m_tasks.clear();
     m_status.clear();
-    std::error_code ec;
-    if (!fs::exists(m_path, ec)) {
-        m_loadedAt = {};
+    // From TissDB while its plugin keeps glia's own files.
+    std::string content;
+    bool exists = false;
+    const std::string problem = glia::util::appfiles::read(m_path, content, exists);
+    if (!problem.empty()) {
+        m_status = problem;
+        return false;
+    }
+    if (!exists) {
+        m_loadedAt.clear();
         m_selected = 0;
         return true;
     }
-    std::ifstream in(m_path);
-    if (!in.is_open()) {
-        m_status = "Unable to read " + m_path.string();
-        return false;
-    }
+    std::istringstream in(content);
     int skipped = 0;
     std::string line;
     while (std::getline(in, line)) {
@@ -389,10 +393,9 @@ bool Taskbox::reloadIfChanged() {
     return true;
 }
 
-fs::file_time_type Taskbox::modified() const {
-    std::error_code ec;
-    const auto when = fs::last_write_time(m_path, ec);
-    return ec ? fs::file_time_type{} : when;
+std::string Taskbox::modified() const {
+    const std::string revision = glia::util::appfiles::revision(m_path);
+    return revision;
 }
 
 const fs::path& Taskbox::filePath() const {

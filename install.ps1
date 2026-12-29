@@ -23,6 +23,10 @@ param(
     [switch]$WithTests,
     [switch]$NoPath,
     [switch]$Uninstall,
+    [switch]$WithTissdb,
+    [string]$TissdbSource = "",
+    [string]$TissdbPort = "",
+    [string]$TissdbRepository = "",
     [switch]$Help
 )
 
@@ -30,6 +34,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $DefaultRepoUrl = "https://github.com/drtamarojgreen/quanta_glia.git"
+$DefaultTissdbUrl = "https://github.com/drtamarojgreen/quanta_tissu.git"
 $IsWindowsHost = ($env:OS -eq "Windows_NT") -or ($PSVersionTable.Platform -eq "Win32NT") -or (-not $PSVersionTable.Platform)
 $BinName = if ($IsWindowsHost) { "glia.exe" } else { "glia" }
 # What the Sips and VisionLint panels run. They are built with glia and installed beside it.
@@ -54,12 +59,20 @@ Options:
   -Ref REF          Git branch, tag, or commit SHA to install
   -WithTests        Build and run sorrel_test verification suite before installing
   -NoPath           Do not modify PATH
-  -Uninstall        Remove $BinName, sorrel and visionlint from BinDir
+  -Uninstall        Remove $BinName, sorrel and visionlint from BinDir (with the TissDB plugin on,
+                    its database is exported into the data directory first)
+  -WithTissdb       Install TissDB before glia, and turn the TissDB plugin on
+  -TissdbSource DIR       A quanta_tissu checkout to build TissDB from (default: clone
+                          $DefaultTissdbUrl into GliaHome/tissdb/src)
+  -TissdbPort N           The port for TissDB (default: 9876)
+  -TissdbRepository DIR   The repository whose data directory goes into TissDB (default: the
+                          glia checkout being installed, unless it is a temporary clone)
   -Help             Show this help message
 
 Environment variables (useful with 'irm ... | iex'):
   GLIA_BIN_DIR, GLIA_HOME, GLIA_SOURCE_DIR, GLIA_REPO_URL, GLIA_REF,
-  GLIA_WITH_TESTS=1, GLIA_NO_PATH=1
+  GLIA_WITH_TESTS=1, GLIA_NO_PATH=1, GLIA_WITH_TISSDB=1, GLIA_TISSDB_SOURCE,
+  GLIA_TISSDB_PORT, GLIA_TISSDB_REPOSITORY
 "@ | Write-Host
 }
 
@@ -176,6 +189,53 @@ function Test-CMakeUsingMinGW {
     return $false
 }
 
+# Whether the Visual Studio C++ tools are installed, which CMake's default generator needs on Windows.
+function Test-VisualStudio {
+    if (Get-Command cl -ErrorAction SilentlyContinue) {
+        return $true
+    }
+    $programs = ${env:ProgramFiles(x86)}
+    if ([string]::IsNullOrWhiteSpace($programs)) {
+        return $false
+    }
+    $vswhere = Join-Path $programs "Microsoft Visual Studio\Installer\vswhere.exe"
+    if (-not (Test-Path $vswhere)) {
+        return $false
+    }
+    $found = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+    return -not [string]::IsNullOrWhiteSpace(($found | Out-String))
+}
+
+# The CMake generators to try, best first. "" is CMake's default. On Windows that is Visual Studio,
+# or NMake, and without Visual Studio it fails with "CMAKE_CXX_COMPILER not set, after
+# EnableLanguage", so it is tried first only where Visual Studio is installed.
+function Get-CMakeGenerators {
+    if (-not $IsWindowsHost) {
+        return ,@("")
+    }
+    $generators = @()
+    if (Test-VisualStudio) {
+        $generators += ""
+    }
+    $gxx = Get-Command g++ -ErrorAction SilentlyContinue
+    if ((Get-Command ninja -ErrorAction SilentlyContinue) -and ($gxx -or (Get-Command cl -ErrorAction SilentlyContinue))) {
+        $generators += "Ninja"
+    }
+    if ((Get-Command mingw32-make -ErrorAction SilentlyContinue) -and $gxx) {
+        $generators += "MinGW Makefiles"
+    }
+    if ((Get-Command make -ErrorAction SilentlyContinue) -and $gxx) {
+        $generators += "Unix Makefiles"
+    }
+    if ($generators.Count -eq 0) {
+        # Nothing found: CMake's own attempt says what is missing.
+        $generators += ""
+    }
+    return ,$generators
+}
+
+# Configures with the first generator that works. What a generator that didn't work printed is
+# shown only if none did, so a working build doesn't show errors.
 function Invoke-CMakeConfigure {
     param(
         [string]$SourcePath,
@@ -185,36 +245,30 @@ function Invoke-CMakeConfigure {
     $prevPref = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        & cmake -S $SourcePath -B $BuildPath -DCMAKE_BUILD_TYPE=Release 2>&1 | Out-Host
-        if ($LASTEXITCODE -eq 0) {
-            return $true
+        $failures = @()
+        foreach ($gen in (Get-CMakeGenerators)) {
+            $label = if ($gen) { "the '$gen' generator" } else { "CMake's default generator" }
+            if (Test-Path $BuildPath) {
+                Remove-Item -Recurse -Force $BuildPath
+            }
+            New-Item -ItemType Directory -Path $BuildPath -Force | Out-Null
+            Write-Host "Configuring CMake with $label..." -ForegroundColor Cyan
+            $cmakeArgs = @("-S", $SourcePath, "-B", $BuildPath, "-DCMAKE_BUILD_TYPE=Release")
+            if ($gen) {
+                $cmakeArgs = @("-G", $gen) + $cmakeArgs
+            }
+            $output = @(& cmake @cmakeArgs 2>&1 | ForEach-Object { "$_" })
+            if ($LASTEXITCODE -eq 0) {
+                $output | Out-Host
+                Write-Host "[ok] Configured CMake with $label" -ForegroundColor Green
+                return $true
+            }
+            Write-Host "  That generator can't be used here. Trying the next one." -ForegroundColor DarkGray
+            $failures += "--- $label ---"
+            $failures += $output
         }
-
-        if ($IsWindowsHost) {
-            $generators = @()
-            if (Get-Command ninja -ErrorAction SilentlyContinue) {
-                $generators += "Ninja"
-            }
-            if ((Get-Command mingw32-make -ErrorAction SilentlyContinue) -and (Get-Command g++ -ErrorAction SilentlyContinue)) {
-                $generators += "MinGW Makefiles"
-            }
-            if ((Get-Command make -ErrorAction SilentlyContinue) -and (Get-Command g++ -ErrorAction SilentlyContinue)) {
-                $generators += "Unix Makefiles"
-            }
-
-            foreach ($gen in $generators) {
-                Write-Host "Retrying CMake configuration with generator '$gen'..." -ForegroundColor Yellow
-                if (Test-Path $BuildPath) {
-                    Remove-Item -Recurse -Force $BuildPath
-                }
-                New-Item -ItemType Directory -Path $BuildPath -Force | Out-Null
-                & cmake -G $gen -S $SourcePath -B $BuildPath -DCMAKE_BUILD_TYPE=Release 2>&1 | Out-Host
-                if ($LASTEXITCODE -eq 0) {
-                    Write-Host "[ok] Configured CMake with generator '$gen'" -ForegroundColor Green
-                    return $true
-                }
-            }
-        }
+        Write-Host "No CMake generator worked. What CMake said:" -ForegroundColor Red
+        $failures | Out-Host
         return $false
     } finally {
         $ErrorActionPreference = $prevPref
@@ -288,6 +342,53 @@ function Add-ToUserPath {
     }
 }
 
+# The top of a quanta_tissu checkout, given it or its tissdb directory, or "".
+function Find-TissdbCheckout {
+    param([string]$Candidate)
+    if ([string]::IsNullOrWhiteSpace($Candidate)) { return "" }
+    foreach ($dir in @($Candidate, (Join-Path $Candidate ".."))) {
+        if ((Test-Path (Join-Path $dir (Join-Path "tissdb" "Makefile"))) -and
+            (Test-Path (Join-Path $dir (Join-Path "tissdb" "main.cpp"))) -and
+            (Test-Path (Join-Path $dir "quanta_tissu") -PathType Container)) {
+            return (Resolve-Path $dir).Path
+        }
+    }
+    return ""
+}
+
+# Whether something listens on the port of this computer.
+function Test-PortInUse {
+    param([int]$Port)
+    $client = New-Object System.Net.Sockets.TcpClient
+    try {
+        $attempt = $client.ConnectAsync("127.0.0.1", $Port)
+        $connected = $attempt.Wait(1500) -and $client.Connected
+        return $connected
+    } catch {
+        $refused = $false
+        return $refused
+    } finally {
+        $client.Dispose()
+    }
+}
+
+# A line of glia tissdb status, such as tissdb_plugin_on, or "".
+function Get-TissdbFact {
+    param([string]$Binary, [string]$Key)
+    if (-not (Test-Path $Binary)) { return "" }
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $lines = @(& $Binary tissdb status 2>$null)
+    } finally {
+        $ErrorActionPreference = $prevPref
+    }
+    foreach ($line in $lines) {
+        if ("$line" -match "^$Key = (.*)$") { return $Matches[1].Trim() }
+    }
+    return ""
+}
+
 function Invoke-GliaInstall {
     if ($Help) {
         Show-Usage
@@ -345,8 +446,31 @@ function Invoke-GliaInstall {
     $runTests = $WithTests.IsPresent -or ($env:GLIA_WITH_TESTS -eq "1")
     $skipPath = $NoPath.IsPresent -or ($env:GLIA_NO_PATH -eq "1")
 
+    $tissdbSource = if ($TissdbSource) { $TissdbSource } else { "$env:GLIA_TISSDB_SOURCE" }
+    $tissdbPortText = if ($TissdbPort) { $TissdbPort } else { "$env:GLIA_TISSDB_PORT" }
+    $tissdbRepository = if ($TissdbRepository) { $TissdbRepository } else { "$env:GLIA_TISSDB_REPOSITORY" }
+    # Any of the TissDB options asks for TissDB.
+    $withTissdb = $WithTissdb.IsPresent -or ($env:GLIA_WITH_TISSDB -eq "1") -or
+                  -not [string]::IsNullOrWhiteSpace("$tissdbSource$tissdbPortText$tissdbRepository")
+    if ([string]::IsNullOrWhiteSpace($tissdbPortText)) { $tissdbPortText = "9876" }
+    $tissdbPort = 0
+    if (-not [int]::TryParse($tissdbPortText, [ref]$tissdbPort) -or $tissdbPort -lt 1024 -or $tissdbPort -gt 65535) {
+        throw "-TissdbPort needs a number from 1024 to 65535, not '$tissdbPortText'"
+    }
+    $tissdbSource = Expand-HomePath $tissdbSource
+    $tissdbRepository = Expand-HomePath $tissdbRepository
+
     if ($Uninstall) {
         $installedExe = Join-Path $resolvedBinDir $BinName
+        # The data goes back into the data directory, with a backup, before glia goes.
+        $env:GLIA_HOME = $resolvedGliaHome
+        if ((Get-TissdbFact $installedExe "tissdb_plugin_on") -eq "1") {
+            Write-Host "The TissDB plugin is on: exporting its database into the data directory first..." -ForegroundColor Blue
+            & $installedExe tissdb off --yes
+            if ($LASTEXITCODE -ne 0) {
+                throw "The TissDB plugin couldn't be turned off, so nothing was removed."
+            }
+        }
         if (Test-Path $installedExe) {
             Remove-Item -Path $installedExe -Force
             Write-Host "[ok] Removed $installedExe" -ForegroundColor Green
@@ -376,9 +500,18 @@ function Invoke-GliaInstall {
     $hadPreviousGliaHome = Test-Path Env:GLIA_HOME
     $previousLocation = Get-Location
 
+    $script:stepNumber = 0
+    $script:stepCount = if ($withTissdb) { 8 } else { 5 }
+    function Write-Step([string]$Text) {
+        $script:stepNumber += 1
+        Write-Host "`n[$($script:stepNumber)/$($script:stepCount)] $Text" -ForegroundColor Yellow
+    }
+    $tissdbExpectedOn = $false
+    $tissdbSummary = ""
+
     try {
         # --- Step 1: Locate or fetch source ---
-        Write-Host "`n[1/5] Locating QuantaGlia source..." -ForegroundColor Yellow
+        Write-Step "Locating QuantaGlia source..."
         $resolvedSource = ""
 
         if (-not [string]::IsNullOrWhiteSpace($resolvedSourceParam)) {
@@ -420,8 +553,67 @@ function Invoke-GliaInstall {
             Write-Host "[ok] Downloaded source to temporary workspace" -ForegroundColor Green
         }
 
+        # --- TissDB comes first, as it is what most often fails ---
+        $tissdbSrc = ""
+        if ($withTissdb) {
+            Write-Step "Locating the TissDB source..."
+            # A port in use is found out now, before anything is built. Glia's own server can use its port.
+            if ((Get-TissdbFact (Join-Path $resolvedBinDir $BinName) "tissdb_plugin_on") -ne "1" -and (Test-PortInUse $tissdbPort)) {
+                throw "Port $tissdbPort is in use. Give another with -TissdbPort."
+            }
+            if (-not [string]::IsNullOrWhiteSpace($tissdbSource)) {
+                $tissdbSrc = Find-TissdbCheckout $tissdbSource
+                if (-not $tissdbSrc) {
+                    throw "'$tissdbSource' isn't a quanta_tissu checkout: it needs tissdb/Makefile, tissdb/main.cpp and quanta_tissu/."
+                }
+                Write-Host "[ok] Using the TissDB source at $tissdbSrc" -ForegroundColor Green
+            } else {
+                $cloneDir = Join-Path $resolvedGliaHome (Join-Path "tissdb" "src")
+                $tissdbSrc = Find-TissdbCheckout $cloneDir
+                if ($tissdbSrc) {
+                    Write-Host "[ok] Using the TissDB source cloned before, at $tissdbSrc" -ForegroundColor Green
+                } else {
+                    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+                        throw "git is needed to clone TissDB. Install git, or give -TissdbSource DIR."
+                    }
+                    $fresh = "$cloneDir.new"
+                    if (Test-Path $fresh) { Remove-Item -Recurse -Force $fresh }
+                    New-Item -ItemType Directory -Path (Split-Path -Parent $cloneDir) -Force | Out-Null
+                    & git clone --depth 1 $DefaultTissdbUrl $fresh
+                    if ($LASTEXITCODE -ne 0 -or -not (Find-TissdbCheckout $fresh)) { throw "Failed to clone $DefaultTissdbUrl." }
+                    if (Test-Path $cloneDir) { Remove-Item -Recurse -Force $cloneDir }
+                    Move-Item $fresh $cloneDir
+                    $tissdbSrc = Find-TissdbCheckout $cloneDir
+                    Write-Host "[ok] Cloned TissDB into $tissdbSrc" -ForegroundColor Green
+                }
+            }
+
+            Write-Step "Building TissDB (a few minutes)..."
+            $make = ""
+            foreach ($candidate in @("make", "mingw32-make", "gmake")) {
+                if (Get-Command $candidate -ErrorAction SilentlyContinue) { $make = $candidate; break }
+            }
+            if (-not $make) {
+                throw "make is needed to build TissDB, with a C++17 compiler. On Windows, run setup.ps1 first: it installs MSYS2's g++ and make."
+            }
+            $tissdbBuild = Join-Path $resolvedGliaHome (Join-Path "tissdb" "build")
+            $buildLog = Join-Path $resolvedGliaHome (Join-Path "tissdb" "build.log")
+            New-Item -ItemType Directory -Path $tissdbBuild -Force | Out-Null
+            $prevPref = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            & $make -C (Join-Path $tissdbSrc "tissdb") "BUILD_DIR=$($tissdbBuild -replace '\\', '/')" all *> $buildLog
+            $made = $LASTEXITCODE
+            $ErrorActionPreference = $prevPref
+            $serverName = if ($IsWindowsHost) { "tissdb.exe" } else { "tissdb" }
+            if ($made -ne 0 -or -not (Test-Path (Join-Path $tissdbBuild $serverName))) {
+                Get-Content $buildLog -Tail 8 | Out-Host
+                throw "TissDB didn't build, so glia wasn't installed. The whole output is in $buildLog."
+            }
+            Write-Host "[ok] Built $(Join-Path $tissdbBuild $serverName)" -ForegroundColor Green
+        }
+
         # --- Step 2: Check toolchain & build ---
-        Write-Host "`n[2/5] Checking toolchain and building glia..." -ForegroundColor Yellow
+        Write-Step "Checking toolchain and building glia..."
         if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
             throw "CMake (3.16+) is required to build QuantaGlia. Install CMake (e.g. 'winget install Kitware.CMake') and try again."
         }
@@ -474,7 +666,7 @@ function Invoke-GliaInstall {
 
         # --- Step 3: Optional verification tests ---
         if ($runTests) {
-            Write-Host "`n[3/5] Running verification tests..." -ForegroundColor Yellow
+            Write-Step "Running verification tests..."
             & cmake --build $buildDir --target sorrel_test --config Release --parallel
             $testBinary = ""
             foreach ($candidate in @(
@@ -499,11 +691,11 @@ function Invoke-GliaInstall {
                 Write-Host "[warn] sorrel_test binary not found; skipping verification suite." -ForegroundColor Yellow
             }
         } else {
-            Write-Host "`n[3/5] Skipping optional SDD test suite (pass -WithTests to run it)..." -ForegroundColor Yellow
+            Write-Step "Skipping optional SDD test suite (pass -WithTests to run it)..."
         }
 
         # --- Step 4: Install binary and rules ---
-        Write-Host "`n[4/5] Installing glia binary and rules..." -ForegroundColor Yellow
+        Write-Step "Installing glia binary and rules..."
         if (-not (Test-Path $resolvedBinDir)) {
             New-Item -ItemType Directory -Path $resolvedBinDir -Force | Out-Null
         }
@@ -531,8 +723,45 @@ function Invoke-GliaInstall {
 
         Install-RulesFile -RulesSource (Join-Path $resolvedSource (Join-Path "data" "rules.xml")) -TargetGliaHome $resolvedGliaHome
 
+        # --- The plugin is turned on by glia itself, as File > Plugins does it ---
+        if ($withTissdb) {
+            Write-Step "Turning the TissDB plugin on..."
+            if ((Get-TissdbFact $destBinary "tissdb_plugin_on") -eq "1") {
+                # Importing again would put the files over records changed in TissDB.
+                & $destBinary tissdb restart
+                if ($LASTEXITCODE -ne 0) { Write-Host "[warn] TissDB couldn't be restarted." -ForegroundColor Yellow; exit 3 }
+                $tissdbExpectedOn = $true
+                $tissdbSummary = "on: the new server holds the records it had"
+            } elseif ((Get-TissdbFact $destBinary "tissdb_installed") -eq "1") {
+                Write-Host "[ok] The TissDB plugin was installed before and is off. 'glia tissdb on' restores a backup or installs afresh." -ForegroundColor Green
+                $tissdbSummary = "installed, off: run 'glia tissdb on' to restore a backup or install afresh"
+            } else {
+                $repository = $tissdbRepository
+                $temporary = $resolvedSource.StartsWith($workDir)
+                if (-not $repository -and -not $temporary) { $repository = $resolvedSource }
+                if (-not $repository) {
+                    Write-Host "[warn] glia was installed from a temporary clone, so there is no repository to keep in TissDB." -ForegroundColor Yellow
+                    $tissdbSummary = "built: run 'glia tissdb on' in your glia checkout to turn it on"
+                } else {
+                    if (-not (Test-Path (Join-Path $repository "data") -PathType Container)) {
+                        throw "'$repository' has no data directory to keep in TissDB."
+                    }
+                    Set-Location $repository
+                    & $destBinary tissdb on --source=local "--path=$tissdbSrc" "--port=$tissdbPort" --yes
+                    $turnedOn = $LASTEXITCODE
+                    Set-Location $previousLocation
+                    if ($turnedOn -ne 0) {
+                        Write-Host "[warn] glia is installed, but the TissDB plugin couldn't be turned on. It stays off." -ForegroundColor Yellow
+                        exit 3
+                    }
+                    $tissdbExpectedOn = $true
+                    $tissdbSummary = "on: $(Join-Path $repository 'data') is kept in TissDB on port $tissdbPort"
+                }
+            }
+        }
+
         # --- Step 5: Configure PATH and verify execution from outside repo ---
-        Write-Host "`n[5/5] Configuring PATH and verifying installation..." -ForegroundColor Yellow
+        Write-Step "Configuring PATH and verifying installation..."
         if (-not $skipPath) {
             Add-ToUserPath -TargetBinDir $resolvedBinDir
         } else {
@@ -562,6 +791,11 @@ function Invoke-GliaInstall {
 
         $firstLine = ($aboutOutput | Select-Object -First 1)
         Write-Host "[ok] Verified executable: $firstLine" -ForegroundColor Green
+        if ($withTissdb -and $tissdbExpectedOn) {
+            if ((Get-TissdbFact $destBinary "tissdb_plugin_on") -ne "1") { throw "The TissDB plugin isn't on after installing." }
+            if ((Get-TissdbFact $destBinary "tissdb_server_answers") -ne "1") { throw "The TissDB server doesn't answer on port $tissdbPort." }
+            Write-Host "[ok] Verified TissDB: the plugin is on, and the server answers on port $tissdbPort" -ForegroundColor Green
+        }
 
         Write-Host "`n====================================================" -ForegroundColor Green
         Write-Host "    QuantaGlia is installed and ready to run!       " -ForegroundColor Green
@@ -570,7 +804,9 @@ function Invoke-GliaInstall {
         Write-Host "Rules:  $(Join-Path $resolvedGliaHome 'rules.xml')"
         Write-Host "Run TUI: glia              (press 0 for the Planning panel, H for keys, Q to quit)"
         Write-Host "Agent:   glia plan status  (edit ~/.glia/workflow/workflow.md concurrently)"
-        Write-Host "Help:    glia --help`n"
+        Write-Host "Help:    glia --help"
+        if ($withTissdb) { Write-Host "TissDB:  $tissdbSummary" }
+        Write-Host ""
     } finally {
         Set-Location $previousLocation
         if ($hadPreviousGliaHome) {

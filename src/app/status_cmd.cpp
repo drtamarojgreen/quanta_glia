@@ -1,4 +1,5 @@
 #include "status_cmd.h"
+#include "../util/app_files.h"
 #include "glia_score_cmds.h"
 #include "glia_workspace_cmds.h"
 #include "glia_update_cmd.h"
@@ -232,11 +233,13 @@ std::vector<SystemCheck> runSystemChecks() {
 
     ec.clear();
     const fs::path ledger("audit.ledger");
-    const bool ledgerExists = fs::is_regular_file(ledger, ec);
+    // In TissDB while its plugin keeps the repository's audit ledger.
+    const bool ledgerExists = glia::util::appfiles::exists(ledger);
     bool ledgerOk = false;
     if (ledgerExists) {
-        std::ifstream ledgerStream(ledger);
-        ledgerOk = ledgerStream.is_open();
+        std::string content;
+        bool there = false;
+        ledgerOk = glia::util::appfiles::read(ledger, content, there).empty() && there;
     }
     checks.push_back({"Audit Ledger", ledgerOk, ledgerOk ? "OK" : (ledgerExists ? "Unreadable" : "Not set up")});
     return checks;

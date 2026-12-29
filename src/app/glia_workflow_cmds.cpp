@@ -1,4 +1,5 @@
 #include "glia_workflow_cmds.h"
+#include "../util/app_files.h"
 #include "../util/fs_utils.h"
 #include "../util/repo_archive.h"
 #include "../util/shell_utils.h"
@@ -47,6 +48,14 @@ std::string joinFrom(const std::vector<std::string>& args, size_t start) {
         out += args[i];
     }
     return out;
+}
+
+// A file of glia's own, from TissDB while its plugin keeps them, and from the disk otherwise.
+std::string readOwn(const std::string& path) {
+    std::string content;
+    bool exists = false;
+    glia::util::appfiles::read(path, content, exists);
+    return content;
 }
 
 std::string readFile(const std::string& path) {
@@ -205,8 +214,10 @@ bool WorkflowConfig::loadFromStream(std::istream& in) {
 }
 
 bool WorkflowConfig::loadFromFile(const std::string& path) {
-    std::ifstream f(path);
-    if (!f.is_open()) return false;
+    std::string content;
+    bool exists = false;
+    if (!glia::util::appfiles::read(path, content, exists).empty() || !exists) return false;
+    std::istringstream f(content);
     loadFromStream(f);
     return true;
 }
@@ -415,17 +426,18 @@ bool WorkflowStore::ensure() {
     fs::path dir = fs::path(m_file).parent_path();
     fs::create_directories(dir, ec);
     if (!fs::is_directory(dir)) return false;
-    if (!fs::exists(m_file)) return save(WorkflowDocument::fromTemplate(m_cfg));
+    if (!glia::util::appfiles::exists(m_file)) return save(WorkflowDocument::fromTemplate(m_cfg));
     return true;
 }
 
 WorkflowDocument WorkflowStore::load() {
     ensure();
-    std::ifstream f(m_file);
+    std::istringstream f(readOwn(m_file));
     return WorkflowDocument::parse(f, m_cfg);
 }
 
 bool WorkflowStore::save(const WorkflowDocument& doc) {
+    if (glia::util::appfiles::held(m_file)) return glia::util::appfiles::write(m_file, doc.serialize()).empty();
     std::error_code ec;
     fs::create_directories(fs::path(m_file).parent_path(), ec);
     std::ofstream f(m_file, std::ios::trunc);
@@ -633,10 +645,9 @@ bool validTemplateName(const std::string& name) {
 
 std::vector<std::string> stemsIn(const std::string& dir, const std::string& extension) {
     std::vector<std::string> stems;
-    std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(dir, ec)) {
-        if (entry.path().extension() == extension && validTemplateName(entry.path().stem().string()))
-            stems.push_back(entry.path().stem().string());
+    for (const auto& name : glia::util::appfiles::list(dir)) {
+        const fs::path entry(name);
+        if (entry.extension() == extension && validTemplateName(entry.stem().string())) stems.push_back(entry.stem().string());
     }
     std::sort(stems.begin(), stems.end());
     return stems;
@@ -661,8 +672,8 @@ bool RepoTemplates::load(const std::string& name, WorkflowConfig& out, std::stri
     if (!validTemplateName(name)) { error = "Invalid template name: " + name; return false; }
     out = WorkflowConfig{};
     fs::path custom = fs::path(GliaPaths::templateDir()) / (name + ".conf");
-    if (fs::exists(custom)) {
-        std::ifstream f(custom);
+    if (glia::util::appfiles::exists(custom)) {
+        std::istringstream f(readOwn(custom.string()));
         if (!out.loadFromStream(f)) { error = "Template defines no stages: " + custom.string(); return false; }
         return true;
     }
@@ -689,7 +700,8 @@ std::string RepoTemplates::filePath(const std::string& name) {
 
 bool RepoTemplates::hasFile(const std::string& name) {
     std::error_code ec;
-    const bool found = validTemplateName(name) && fs::is_regular_file(filePath(name), ec);
+    const bool found = validTemplateName(name) && glia::util::appfiles::exists(filePath(name));
+    static_cast<void>(ec);
     return found;
 }
 
@@ -701,8 +713,12 @@ bool RepoTemplates::save(const std::string& name, const WorkflowConfig& cfg, std
     error = cfg.problem();
     if (!error.empty()) return false;
     std::error_code ec;
-    fs::create_directories(GliaPaths::templateDir(), ec);
     const fs::path target = filePath(name);
+    if (glia::util::appfiles::held(target)) {
+        error = glia::util::appfiles::write(target, cfg.serialize());
+        return error.empty();
+    }
+    fs::create_directories(GliaPaths::templateDir(), ec);
     const fs::path temporary = target.string() + ".tmp";
     {
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
@@ -726,13 +742,8 @@ bool RepoTemplates::removeFile(const std::string& name, std::string& error) {
         error = "No file for the template " + name;
         return false;
     }
-    std::error_code ec;
-    fs::remove(filePath(name), ec);
-    if (ec) {
-        error = "Unable to remove " + filePath(name) + ": " + ec.message();
-        return false;
-    }
-    return true;
+    error = glia::util::appfiles::remove(filePath(name));
+    return error.empty();
 }
 
 std::vector<std::string> RepoTemplates::listsFor(const std::string& repo) {
@@ -807,7 +818,7 @@ std::vector<std::string> TaskboxEnv::splitQuoted(const std::string& line) {
 
 TaskboxEnv TaskboxEnv::load(const std::string& path) {
     TaskboxEnv env;
-    std::ifstream f(path.empty() ? GliaPaths::taskboxFile() : path);
+    std::istringstream f(readOwn(path.empty() ? GliaPaths::taskboxFile() : path));
     std::string line;
     while (std::getline(f, line)) {
         std::string t = trim(line);
@@ -831,15 +842,18 @@ TaskboxEnv TaskboxEnv::load(const std::string& path) {
 
 bool TaskboxEnv::save(const std::string& path) const {
     std::string p = path.empty() ? GliaPaths::taskboxFile() : path;
+    std::ostringstream text;
+    for (const auto& [key, vals] : entries) {
+        text << key;
+        for (const auto& v : vals) text << " \"" << v << "\"";
+        text << "\n";
+    }
+    if (glia::util::appfiles::held(p)) return glia::util::appfiles::write(p, text.str()).empty();
     std::error_code ec;
     fs::create_directories(fs::path(p).parent_path(), ec);
     std::ofstream f(p, std::ios::trunc);
     if (!f.is_open()) return false;
-    for (const auto& [key, vals] : entries) {
-        f << key;
-        for (const auto& v : vals) f << " \"" << v << "\"";
-        f << "\n";
-    }
+    f << text.str();
     return static_cast<bool>(f);
 }
 
@@ -1102,7 +1116,7 @@ CommandResult WorkflowCommand::execute(const std::vector<std::string>& args) {
     if (sub == "templates") {
         out() << "Repository task-list templates (default: " << RepoTemplates::defaultName() << "):\n";
         for (const auto& name : RepoTemplates::names()) {
-            bool custom = fs::exists(fs::path(GliaPaths::templateDir()) / (name + ".conf"));
+            bool custom = glia::util::appfiles::exists(fs::path(GliaPaths::templateDir()) / (name + ".conf"));
             out() << "  " << std::left << std::setw(14) << name << std::setw(11)
                   << (custom ? "custom" : "built-in");
             WorkflowConfig tmpl;
@@ -1171,7 +1185,7 @@ CommandResult WorkflowCommand::execute(const std::vector<std::string>& args) {
             out() << "Task lists for " << repoName << ":\n";
             for (const auto& name : lists) {
                 std::string file = GliaPaths::repoWorkflowFile(repoName, name);
-                std::ifstream f(file);
+                std::istringstream f(readOwn(file));
                 WorkflowDocument doc = WorkflowDocument::parse(f, cfg);
                 out() << "  " << std::left << std::setw(14) << name << std::setw(8)
                       << (std::to_string(doc.completedTasks()) + "/" + std::to_string(doc.totalTasks())) << file << "\n";
@@ -1193,7 +1207,7 @@ CommandResult WorkflowCommand::execute(const std::vector<std::string>& args) {
     }
 
     WorkflowStore store(std::move(cfg), listFile);
-    bool listExisted = fs::exists(store.file());
+    bool listExisted = glia::util::appfiles::exists(store.file());
     if (!store.ensure())
         return {ExitCode::FilesystemError, "Unable to create " + fs::path(store.file()).parent_path().string()};
     WorkflowDocument doc = store.load();

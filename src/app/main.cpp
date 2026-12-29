@@ -1,3 +1,4 @@
+#include "tissdb_plugin.h"
 #include "config_cmd.h"
 #include "audit_cmd.h"
 #include <chrono>
@@ -128,7 +129,10 @@ int main(int argc, char** argv) {
     }
     int code = static_cast<int>(glia::core::ExitCode::InternalFailure);
     try {
+        // glia's own files are where glia keeps them: in TissDB while its plugin is on.
+        glia::app::tissdb_plugin::useDatabase();
         code = runSorrel(argc, argv);
+        for (const auto& notice : glia::app::tissdb_plugin::takeNotices()) std::cerr << "TissDB plugin: " << notice << std::endl;
     } catch (const std::exception& error) {
         std::cerr << "Fatal error: " << error.what() << "\n";
     }

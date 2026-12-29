@@ -1,5 +1,6 @@
 #include "glia_qtl_cmd.h"
 #include "../util/xml_parser.h"
+#include "../util/data_files.h"
 #include "../util/fs_utils.h"
 #include "../util/string_utils.h"
 #include "../cli/cli.h"
@@ -20,9 +21,50 @@ namespace fs = std::filesystem;
 
 namespace glia::app {
 
+namespace {
+// The tasks, from the records of the TissDB plugin when it keeps the data directory. held is false
+// when it doesn't, and the file is read.
+std::string tasksFromRecords(const std::string& path, std::vector<QtlTask>& tasks, bool& held) {
+    namespace data = glia::util::data;
+    const auto taskRecords = data::records(path, "qtl_tasks");
+    held = taskRecords.has_value();
+    if (!held) return "";
+    if (!taskRecords->problem.empty()) return taskRecords->problem;
+    const auto symptoms = data::records(path, "qtl_symptoms");
+    const auto remediations = data::records(path, "qtl_remediation_tasks");
+    for (const auto* part : {&symptoms, &remediations}) {
+        if (part->has_value() && !(*part)->problem.empty()) return (*part)->problem;
+    }
+    const auto at = [](const data::Record& record, const char* column) {
+        const auto found = record.find(column);
+        return found == record.end() ? std::string() : found->second;
+    };
+    for (const auto& record : taskRecords->records) {
+        QtlTask task;
+        task.id = at(record, "task_id");
+        task.title = at(record, "title");
+        task.description = at(record, "error_description");
+        task.category = at(record, "category");
+        task.priority = at(record, "priority");
+        for (const auto& symptom : symptoms ? symptoms->records : std::vector<data::Record>()) {
+            if (at(symptom, "task_id") == task.id) task.symptoms.push_back(at(symptom, "text"));
+        }
+        for (const auto& remediation : remediations ? remediations->records : std::vector<data::Record>()) {
+            if (at(remediation, "task_id") == task.id) task.remediationTasks.push_back(at(remediation, "text"));
+        }
+        tasks.push_back(task);
+    }
+    return "";
+}
+}
+
 glia::core::CommandResult QtlCommand::execute(const std::vector<std::string>& args) {
     std::string qtlPath = glia::util::findRepoRoot() + "/data/qtl.xml";
-    auto tasks = loadQtlTasks(qtlPath);
+    std::vector<QtlTask> tasks;
+    bool held = false;
+    const std::string problem = tasksFromRecords(qtlPath, tasks, held);
+    if (!problem.empty()) return {glia::core::ExitCode::InternalFailure, problem};
+    if (!held) tasks = loadQtlTasks(qtlPath);
 
     analyzeRepository(tasks);
 

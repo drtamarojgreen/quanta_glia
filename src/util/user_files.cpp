@@ -1,4 +1,5 @@
 #include "user_files.h"
+#include "app_files.h"
 #include "fs_utils.h"
 #include "string_utils.h"
 #include "unicode.h"
@@ -82,6 +83,15 @@ fs::path namedFile(const fs::path& directory, const std::string& extension, cons
 
 std::vector<std::string> savedNames(const fs::path& directory, const std::string& extension) {
     std::vector<std::string> names;
+    // Kept in TissDB while its plugin is on.
+    if (appfiles::held(directory / "_")) {
+        for (const auto& file : appfiles::list(directory)) {
+            if (file.size() > extension.size() && endsWith(file, extension) && showable(file)) {
+                names.push_back(file.substr(0, file.size() - extension.size()));
+            }
+        }
+        return names;
+    }
     std::error_code error;
     for (fs::directory_iterator it(directory, error), end; !error && it != end; it.increment(error)) {
         std::error_code unreadable;
@@ -97,6 +107,17 @@ std::vector<std::string> savedNames(const fs::path& directory, const std::string
 
 std::string readUserFile(const fs::path& path, std::string& content, size_t limit) {
     content.clear();
+    if (appfiles::held(path)) {
+        bool exists = false;
+        const std::string problem = appfiles::read(path, content, exists);
+        if (!problem.empty()) return problem;
+        if (!exists) return "No such file";
+        if (content.size() > limit) {
+            content.clear();
+            return "The file is too large";
+        }
+        return "";
+    }
     std::error_code error;
     const auto status = fs::status(path, error);
     if (error || !fs::exists(status)) return "No such file";
@@ -113,6 +134,7 @@ std::string readUserFile(const fs::path& path, std::string& content, size_t limi
 }
 
 std::string writePrivately(const fs::path& path, const std::string& content) {
+    if (appfiles::held(path)) return appfiles::write(path, content);
     const fs::path partial(path.string() + ".tmp");
     const std::string failed = "Unable to write " + path.string();
     std::error_code error;

@@ -228,6 +228,7 @@ These act on the git repositories in `workspace/`.
 | `glia workspace-sync` | Run `git fetch --all` and `git pull --rebase` in each repository. Exits 5 if any fail |
 | `glia workspace-mesh` | Write `graph.csv` with the header and entry set in [`rules.xml`](#rules) |
 | `glia update-local [SOURCE LOCAL] [--dry-run] [--yes\|-y] [--remove-many] [--message TEXT]` | [Update a local repository](#update-local) from a source directory. Without directories it asks for them |
+| `glia tissdb [status\|on\|off\|restart] [--source=local\|repository] [--path=DIR] [--port=N] [--restore\|--new] [--backup=N] [--yes]` | The [TissDB plugin](#tissdb-plugin): `status` prints it as `key = number` lines, `on` installs or restores it, `off` backs it up and exports it, and `restart` writes a backup, stops the server, puts a newer build of it in place and starts it again, with its records. Options answer the questions that they name, once each; the rest are asked |
 
 ### Update Local
 
@@ -236,7 +237,7 @@ These act on the git repositories in `workspace/`.
 - `SOURCE` is any directory. It needn't be a git repository, and if it is one only its files and ignore rules count.
 - `LOCAL` is a git repository, given by its top directory, usually with a remote and an upstream.
 
-It shows the changes and asks before it writes them. `--dry-run` only shows them, and `--yes` answers both questions with yes. Options go after the directories. It needs git 2.25 or later.
+It shows the changes and asks before it writes them. A list longer than the dialog scrolls with Up, Down, `PgUp`, `PgDn`, the mouse wheel, `Home` and `End`, and the dialog's bottom edge shows which lines are in view. `--dry-run` only shows them, and `--yes` answers both questions with yes. Options go after the directories. It needs git 2.25 or later.
 
 | Mark | What happens |
 |------|--------------|
@@ -260,6 +261,7 @@ What protects the local repository:
 - A source without files is refused. An update that removes over half of the tracked files asks again, and with `--yes` needs `--remove-many`.
 - If the source has lost every executable bit, or has it on every file, the local modes are kept.
 - The changes are written all together or not at all. The commit has those files only, so anything else that was staged stays staged.
+- Where git checks links out as files (`core.symlinks=false`, git for Windows' default), a link that would change is left (`!`), as git would write it as a file. Where git ignores case (`core.ignorecase=true`), so are two files whose names differ only in letter case. The other files are committed.
 - Nothing is fetched or pushed, and the source is never written to. The preview says if the branch was behind its upstream at the last fetch: pull first then, as the push would be refused. Pull before the source is copied, too, or the update takes out what was pulled since, as the source doesn't have it.
 
 Exit codes: 5 if files marked `!` were left, 1 for a usage problem.
@@ -376,6 +378,76 @@ File > Plugins, or Plugins on the Settings page, lists each file in `~/.glia/plu
 - The commands of a plugin that is off aren't listed and don't run, in the dashboard or on the command line.
 - The selection is kept in `~/.glia/plugins.disabled`, and in saved configurations. A repository can't change it.
 - A plugin file's root element can be `<plugin>` or `<glia_rules>`. A plugin can't replace one of glia's own commands.
+
+#### TissDB plugin
+
+The Plugins list has **tissdb** under Built in, with whether it is on. It is on and off for the whole of glia, not for a configuration, and Clear doesn't turn it on.
+
+Turning it on, with `y`, for the first time installs it. A dialog lists the steps, then asks:
+
+| Question | Answers |
+|----------|---------|
+| TissDB: Source | Local: a quanta_tissu checkout (with `tissdb/` and `quanta_tissu/`), suggested if one is beside the repository or in your home directory. Repository: `git clone --depth 1 https://github.com/drtamarojgreen/quanta_tissu.git` into `~/.glia/tissdb/src` |
+| TissDB: Port | 9876 unless you type another, from 1024 to 65535. One that something listens on is asked again |
+
+The steps, each named on the help line and in Notifications as it starts:
+
+1. Get the TissDB source (clone it, for the repository)
+2. Build the TissDB server: `make -C SOURCE/tissdb BUILD_DIR=~/.glia/tissdb/build`, output in `~/.glia/tissdb/build.log`
+3. Start the server in the background on 127.0.0.1 and the port, with its files in `~/.glia/tissdb/data`
+4. Read the data directory's files into records of the database `glia`. Each kind of file has tables of its own, and each record a `position` that keeps the order:
+
+   | Table | A record for each | Columns |
+   |-------|-------------------|---------|
+   | `glia_files` | file | `path`, `format`, `schema_location` |
+   | `qtl_lists` | task list of `qtl.xml` | `path`, `version`, `description`, `created_at` |
+   | `qtl_tasks` | task | `task_id`, `queue_index`, `status`, `created_at`, `title`, `error_description`, `category`, `priority` |
+   | `qtl_symptoms` | symptom of a task | `task_id`, `symptom_id`, `text` |
+   | `qtl_remediation_tasks` | remediation task of a task | `task_id`, `remediation_id`, `text` |
+   | `bypasses` | bypass of `bypass.xml` | `rule`, `file`, `contains`, `card`, `reason` |
+   | `rules_globals` | `extensions` and `ignored_dirs` of `rules.xml` | `name`, `value` |
+   | `rules_ui_strings` | interface text | `key`, `value` |
+   | `rules_commands` | command | `name`, `description`, `type`, `target` |
+   | `rules_params` | param of a command | `command`, `key`, `value` |
+   | `rules_list_items` | item of a command's list | `command`, `list`, `item` |
+   | `catalog_entries` | translation in `locales/*.inc` | `path`, `language`, `source`, `text` |
+   | `yaml_settings` | `key: value` line of a YAML file | `path`, `key`, `value`, `quoting` |
+   | `xml_nodes` | element of any other XML, such as the `.xsd` files | `path`, `node_id`, `parent_id`, `name`, `attributes`, `text` |
+   | `text_lines` | line of any other text, such as the sample logs | `path`, `line_number`, `text` |
+   | `binary_files` | file that isn't text | `path`, `bytes`, `content_base64` |
+
+   glia's own files go into the same database, with a key in place of the path in `data`: `~home/` and the path in `~/.glia`, or `~repo/` and the path in the repository. They are the Taskbox's tasks, plans and repository task lists, the main workflow and templates, the command history, configurations, macros, the plugin selection, the language, and the repository's `state.json` and `audit.ledger`. `rules.xml`, `plugins/`, `tissdb/`, `bin/`, `locales/`, `archive/` and `collab/` (the plans' coordination files between sessions) stay on the disk. Their tables:
+
+   | Table | A record for each | Columns |
+   |-------|-------------------|---------|
+   | `taskbox_entries` | Taskbox task, and its time unit | `path`, `kind` (`task` or `unit`), `task_id`, `is_done`, `start_minute`, `end_minute`, `source`, `text` |
+   | `command_runs` | command in the history | `path`, `command`, `exit_code`, `duration_ms`, `ran_at` |
+   | `app_state` | key of `state.json` | `path`, `key`, `value` |
+   | `workflow_entries` | stage or task of `workflow.conf` or a template | `path`, `kind` (`stage` or `task`), `name`, `value` |
+
+   and `yaml_settings` for configurations, and `text_lines` for the plans, macros and the rest. Each write adds 1 to the file's `revision` in `glia_files`, which is how the Taskbox sees a change made by another session.
+
+   A file that doesn't fit its kind's tables, such as a `qtl.xml` with an element the tables have no column for, is kept as `xml_nodes` or `text_lines` instead, so nothing in it is lost
+5. Write a first SQL backup, `~/.glia/tissdb/backups/glia-TIME.sql`
+6. Turn the plugin on, in `~/.glia/tissdb/tissdb.conf`
+
+If a step fails the plugin stays off, the server is stopped and what went wrong is shown. While the plugin is on, glia and sorrel read and write glia's own files in the database, and after each change glia writes `~/.glia/tissdb/backups/live.sql`, the newest backup, which is what a server that glia has to start gets back. While the plugin is on, `glia qtl` reads its tasks from `qtl_tasks`, `qtl_symptoms` and `qtl_remediation_tasks`, and `score`, `restrictions`, `verify-structure` and `waste-scan` their bypasses from `bypasses`. The files in `data` are left, and aren't read. A file that the database doesn't hold isn't there. A server that isn't running is started when glia next reads them. This version of TissDB keeps no records when its server restarts, so a server that glia starts gets the newest backup, and glia says so.
+
+Turning it off:
+
+1. Make sure the server is running
+2. Write a SQL backup to `~/.glia/tissdb/backups`
+3. Make each file that the database holds again from its records, into `data`, and glia's own files into `~/.glia` and the repository. What the records don't hold, such as comments, spacing and the order of attributes, isn't kept. Files it hasn't got are left
+4. Stop the server
+5. Turn the plugin off
+
+Turning it on again asks **Restore Backup**, which starts the installed server and restores one of the five newest backups, or **New Installation**, which installs it again and copies `data` as it is. The backups are kept.
+
+`sh install.sh --with-tissdb` and `install.ps1 -WithTissdb` install TissDB before glia and turn the plugin on. The steps are those of the installer, with three more: locate the TissDB source, build TissDB into `~/.glia/tissdb/build`, and, after glia is installed, `glia tissdb on --source=local --path=SOURCE --port=PORT --yes` in the checkout being installed. When the plugin is on already they run `glia tissdb restart`, so the data directory isn't imported over records changed in TissDB. When the plugin was installed and is off, they leave it off. A port in use, or a TissDB that doesn't build, stops them before glia is built. A plugin that can't be turned on leaves glia installed, and they exit with 3. `--uninstall` turns the plugin off first, so that the data directory has the records.
+
+`tissdb.patch`, beside the quanta_glia and quanta_tissu checkouts, fixes the TissDB bugs described in [tissdb_bugs_encountered.md](tissdb_bugs_encountered.md): records lost when the server restarts, quoted texts read as times, and a 500 for deleting a database that isn't there. Apply it with `patch -p1 < tissdb.patch` at the top of the quanta_tissu checkout.
+
+A backup is a script of TissQL statements, a `CREATE TABLE` for each table and `INSERT`s of up to 200 of its records, each ending with `;`. `glia tissdb on --restore` runs them one at a time, as `POST /glia/_query`, with the quoted texts of each `INSERT` as parameters: TissDB reads a quoted text that looks like a time, such as `'2026-05-27'` or `'50'`, as a time, and a parameter as it is.
 
 #### File browser
 
@@ -550,7 +622,7 @@ Build these with `make`.
 |---------|--------------|
 | `curl -fsSL https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.sh \| sh` | Install `glia`, `sorrel`, `visionlint` and `rules.xml` from any directory on Linux/macOS/WSL (clones automatically if run outside a checkout) |
 | `irm https://raw.githubusercontent.com/drtamarojgreen/quanta_glia/main/install.ps1 \| iex` | Same for Windows PowerShell |
-| `sh install.sh` (or `sh scripts/install.sh`) | Build `glia`, `sorrel` and `visionlint`, install `rules.xml`, install the three to `~/.local/bin` and configure `PATH` (supports `--bin-dir`, `--prefix`, `--source`, `--repo`, `--ref`, `--with-tests`, `--no-path`, `--uninstall`) |
+| `sh install.sh` (or `sh scripts/install.sh`) | Build `glia`, `sorrel` and `visionlint`, install `rules.xml`, install the three to `~/.local/bin` and configure `PATH` (supports `--bin-dir`, `--prefix`, `--source`, `--repo`, `--ref`, `--with-tests`, `--no-path`, `--uninstall`, and `--with-tissdb`, `--tissdb-source`, `--tissdb-port` and `--tissdb-repository` for the [TissDB plugin](#tissdb-plugin)) |
 | `powershell -ExecutionPolicy Bypass -File install.ps1` | Same for Windows. `scripts\install.bat` and `scripts/install.ps1` launch it |
 | `bash scripts/bootstrap.sh --repo URL [--commit SHA] [--template NAME] [--repo URL ...]` | Run `glia workflow --repo` for each repository. See below |
 

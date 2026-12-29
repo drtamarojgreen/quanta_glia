@@ -5,6 +5,12 @@ CXXFLAGS := -Wall -std=c++17 -g -fexceptions -MMD -MP -Iinclude -Isrc -Itests/sd
 
 OBJ_DIR := .objs
 
+# The TissDB plugin talks to its server over sockets.
+LDLIBS :=
+ifeq ($(OS),Windows_NT)
+LDLIBS += -lws2_32
+endif
+
 VISION_SOURCES := \
 	src/vision/analyze_lines.cpp \
 	src/vision/environment.cpp \
@@ -30,6 +36,13 @@ VISION_TEST_SOURCES := \
 GLIA_COMMON_SOURCES := \
 	src/util/repo_archive.cpp \
 	src/util/xml_parser.cpp \
+	src/util/data_files.cpp \
+	src/util/app_files.cpp \
+	src/util/json_value.cpp \
+	src/util/http_client.cpp \
+	src/util/tissdb_client.cpp \
+	src/util/tissdb_store.cpp \
+	src/util/tissdb_service.cpp \
 	src/util/translator.cpp \
 	src/util/unicode.cpp \
 	src/util/i18n.cpp \
@@ -37,6 +50,8 @@ GLIA_COMMON_SOURCES := \
 	src/core/state.cpp \
 	src/app/command_loader.cpp \
 	src/app/plugins.cpp \
+	src/app/tissdb_plugin.cpp \
+	src/app/glia_tissdb_cmd.cpp \
 	src/app/command_factory.cpp \
 	src/app/glia_git_cmds.cpp \
 	src/app/glia_workspace_cmds.cpp \
@@ -129,6 +144,7 @@ SORREL_SOURCES := \
 	src/app/tui/tui_configuration.cpp \
 	src/app/tui/tui_browser.cpp \
 	src/app/status_actions.cpp \
+	src/app/tissdb_plugin.cpp \
 	src/app/tui/tui_taskbox.cpp \
 	src/app/tui/tui_workflows.cpp \
 	src/app/status_tasks.cpp \
@@ -157,6 +173,13 @@ SORREL_SOURCES := \
 	src/core/state.cpp \
 	src/util/repo_archive.cpp \
 	src/util/xml_parser.cpp \
+	src/util/data_files.cpp \
+	src/util/app_files.cpp \
+	src/util/json_value.cpp \
+	src/util/http_client.cpp \
+	src/util/tissdb_client.cpp \
+	src/util/tissdb_store.cpp \
+	src/util/tissdb_service.cpp \
 	src/util/translator.cpp \
 	src/util/unicode.cpp \
 	src/util/i18n.cpp \
@@ -212,6 +235,7 @@ SDD_TEST_SOURCES := \
 	src/app/tui/tui_configuration.cpp \
 	src/app/tui/tui_browser.cpp \
 	src/app/status_actions.cpp \
+	src/app/tissdb_plugin.cpp \
 	src/app/tui/tui_taskbox.cpp \
 	src/app/tui/tui_workflows.cpp \
 	src/app/status_tasks.cpp \
@@ -234,6 +258,13 @@ SDD_TEST_SOURCES := \
 	src/app/glia_plan_cmd.cpp \
 	src/util/repo_archive.cpp \
 	src/util/xml_parser.cpp \
+	src/util/data_files.cpp \
+	src/util/app_files.cpp \
+	src/util/json_value.cpp \
+	src/util/http_client.cpp \
+	src/util/tissdb_client.cpp \
+	src/util/tissdb_store.cpp \
+	src/util/tissdb_service.cpp \
 	src/util/translator.cpp \
 	src/util/unicode.cpp \
 	src/util/i18n.cpp \
@@ -258,7 +289,7 @@ SDD_TEST_SOURCES := \
 	src/platform/platform.cpp
 
 ALL_SOURCES := $(sort src/vision/main.cpp $(VISION_SOURCES) $(VISION_TEST_SOURCES) $(GLIA_COMMON_SOURCES) $(SORREL_SOURCES) $(SDD_TEST_SOURCES) \
-	tests/unit/test_qtl.cpp tests/unit/test_rules.cpp tests/unit/test_workflow.cpp tests/unit/test_core_modules.cpp tests/unit/test_tui_core.cpp tests/unit/test_tui_utils.cpp tests/unit/test_remove_binaries.cpp src/app/glia_main.cpp)
+	tests/unit/test_qtl.cpp tests/unit/test_rules.cpp tests/unit/test_workflow.cpp tests/unit/test_core_modules.cpp tests/unit/test_tui_core.cpp tests/unit/test_tui_utils.cpp tests/unit/test_remove_binaries.cpp tests/unit/test_tissdb.cpp src/app/glia_main.cpp)
 ALL_OBJECTS := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(ALL_SOURCES))
 DEP_FILES := $(ALL_OBJECTS:.o=.d)
 
@@ -267,48 +298,51 @@ SORREL_CARD_NAMES := LowResourceClass SystemClass filesystem_create_file simulat
 	network/network_test system/check_disk_space system/check_integrity system/check_os system/compiler_check
 
 .PHONY: all test run clean install-rules sorrel_cards
-all: visionlint VisionLintTest sorrel glia test_qtl test_rules test_workflow test_core_modules test_tui_core test_tui_utils test_remove_binaries sorrel_test
+all: visionlint VisionLintTest sorrel glia test_qtl test_rules test_workflow test_core_modules test_tui_core test_tui_utils test_remove_binaries test_tissdb sorrel_test
 
 # Installs data/rules.xml to $GLIA_HOME (default ~/.glia), where glia reads it.
 install-rules:
 	@sh scripts/install_rules.sh data/rules.xml
 
 visionlint: $(patsubst %.cpp,$(OBJ_DIR)/%.o,src/vision/main.cpp $(VISION_SOURCES))
-	$(CXX) -o $@ $^
+	$(CXX) -o $@ $^ $(LDLIBS)
 
 VisionLintTest: $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(VISION_SOURCES) $(VISION_TEST_SOURCES))
-	$(CXX) -o $@ $^
+	$(CXX) -o $@ $^ $(LDLIBS)
 
 sorrel: $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(SORREL_SOURCES))
-	$(CXX) -o $@ $^
+	$(CXX) -o $@ $^ $(LDLIBS)
 
 # The Sips and VisionLint panels run sorrel and visionlint, which are looked for beside glia.
 glia: $(patsubst %.cpp,$(OBJ_DIR)/%.o,src/app/glia_main.cpp $(GLIA_COMMON_SOURCES)) | install-rules sorrel visionlint
-	$(CXX) -o $@ $^
+	$(CXX) -o $@ $^ $(LDLIBS)
 
 test_qtl: $(patsubst %.cpp,$(OBJ_DIR)/%.o,tests/unit/test_qtl.cpp $(GLIA_COMMON_SOURCES)) | install-rules
-	$(CXX) -o $@ $^
+	$(CXX) -o $@ $^ $(LDLIBS)
 
 test_rules: $(patsubst %.cpp,$(OBJ_DIR)/%.o,tests/unit/test_rules.cpp $(GLIA_COMMON_SOURCES)) | install-rules
-	$(CXX) -o $@ $^
+	$(CXX) -o $@ $^ $(LDLIBS)
 
 test_workflow: $(patsubst %.cpp,$(OBJ_DIR)/%.o,tests/unit/test_workflow.cpp $(GLIA_COMMON_SOURCES))
-	$(CXX) -o $@ $^
+	$(CXX) -o $@ $^ $(LDLIBS)
 
 test_core_modules: $(patsubst %.cpp,$(OBJ_DIR)/%.o,tests/unit/test_core_modules.cpp $(GLIA_COMMON_SOURCES))
-	$(CXX) -o $@ $^
+	$(CXX) -o $@ $^ $(LDLIBS)
 
 test_tui_core: $(patsubst %.cpp,$(OBJ_DIR)/%.o,tests/unit/test_tui_core.cpp $(GLIA_COMMON_SOURCES))
-	$(CXX) -o $@ $^
+	$(CXX) -o $@ $^ $(LDLIBS)
 
 test_tui_utils: $(patsubst %.cpp,$(OBJ_DIR)/%.o,tests/unit/test_tui_utils.cpp $(GLIA_COMMON_SOURCES))
-	$(CXX) -o $@ $^
+	$(CXX) -o $@ $^ $(LDLIBS)
 
 test_remove_binaries: $(patsubst %.cpp,$(OBJ_DIR)/%.o,tests/unit/test_remove_binaries.cpp $(GLIA_COMMON_SOURCES)) | install-rules
-	$(CXX) -o $@ $^
+	$(CXX) -o $@ $^ $(LDLIBS)
+
+test_tissdb: $(patsubst %.cpp,$(OBJ_DIR)/%.o,tests/unit/test_tissdb.cpp src/util/json_value.cpp src/util/http_client.cpp src/util/tissdb_client.cpp src/util/tissdb_store.cpp src/util/tissdb_service.cpp src/util/user_files.cpp src/util/app_files.cpp src/util/unicode.cpp src/util/xml_parser.cpp)
+	$(CXX) -o $@ $^ $(LDLIBS)
 
 sorrel_test: $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(SDD_TEST_SOURCES)) | install-rules
-	$(CXX) -o $@ $^
+	$(CXX) -o $@ $^ $(LDLIBS)
 
 sorrel_cards:
 	@mkdir -p build/sorrel_cards/cards/network build/sorrel_cards/cards/system build/sorrel_cards/facts
@@ -332,6 +366,6 @@ $(OBJ_DIR)/%.o: %.cpp
 clean:
 	rm -rf data/test_runs.csv data/src test_log_reader_file.txt
 	rm -rf build/sorrel_cards
-	rm -rf $(OBJ_DIR) visionlint VisionLintTest sorrel glia test_qtl test_rules test_workflow test_core_modules test_tui_core test_tui_utils test_remove_binaries sorrel_test
+	rm -rf $(OBJ_DIR) visionlint VisionLintTest sorrel glia test_qtl test_rules test_workflow test_core_modules test_tui_core test_tui_utils test_remove_binaries test_tissdb sorrel_test
 
 -include $(DEP_FILES)

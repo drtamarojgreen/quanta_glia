@@ -1,4 +1,5 @@
 #include "trigger.h"
+#include "../util/app_files.h"
 #include "../util/fs_utils.h"
 #include "../util/string_utils.h"
 #include <chrono>
@@ -46,16 +47,19 @@ bool parseHistoryInt(const std::string& raw, long long& out) {
 void TriggerEngine::record(const HistoryEntry& entry) {
     std::error_code ec;
     std::filesystem::create_directories(glia::util::gliaHome(), ec);
-    std::ofstream out(historyPath(), std::ios::app);
-    if (out.is_open()) {
-        const std::string ts = entry.timestamp.empty() ? utcIsoNow() : entry.timestamp;
-        out << entry.command << " | " << entry.exitCode << " | " << entry.durationMs << " | " << ts << "\n";
-    }
+    const std::string ts = entry.timestamp.empty() ? utcIsoNow() : entry.timestamp;
+    std::ostringstream line;
+    line << entry.command << " | " << entry.exitCode << " | " << entry.durationMs << " | " << ts << "\n";
+    // To TissDB while its plugin keeps glia's own files.
+    glia::util::appfiles::append(historyPath(), line.str());
 }
 
 std::vector<HistoryEntry> TriggerEngine::load() {
     std::vector<HistoryEntry> entries;
-    std::ifstream in(historyPath());
+    std::string content;
+    bool exists = false;
+    glia::util::appfiles::read(historyPath(), content, exists);
+    std::istringstream in(content);
     std::string line;
     while (std::getline(in, line)) {
         const std::string clean = glia::util::trim(line);

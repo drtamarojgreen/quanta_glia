@@ -17,6 +17,7 @@
 
 set -eu
 
+DEFAULT_TISSDB_URL="https://github.com/drtamarojgreen/quanta_tissu.git"
 DEFAULT_REPO_URL="https://github.com/drtamarojgreen/quanta_glia.git"
 PATH_MARKER="# Added by QuantaGlia installer"
 
@@ -75,12 +76,20 @@ Options:
   --ref REF         Git branch, tag, or commit SHA to install
   --with-tests      Build and run sorrel_test verification suite before installing
   --no-path         Do not modify shell profile files to add bin dir to PATH
-  --uninstall       Remove glia, sorrel and visionlint from the bin dir
+  --uninstall       Remove glia, sorrel and visionlint from the bin dir (with the TissDB plugin on,
+                    its database is exported into the data directory first)
+  --with-tissdb     Install TissDB before glia, and turn the TissDB plugin on
+  --tissdb-source DIR      A quanta_tissu checkout to build TissDB from (default: clone
+                           ${DEFAULT_TISSDB_URL} into \$GLIA_HOME/tissdb/src)
+  --tissdb-port N          The port for TissDB (default: 9876)
+  --tissdb-repository DIR  The repository whose data directory goes into TissDB (default:
+                           the glia checkout being installed, unless it is a temporary clone)
   -h, --help        Show this help message
 
 Environment variables:
   GLIA_BIN_DIR, GLIA_HOME, GLIA_SOURCE_DIR, GLIA_REPO_URL, GLIA_REF,
-  GLIA_WITH_TESTS=1, GLIA_NO_PATH=1
+  GLIA_WITH_TESTS=1, GLIA_NO_PATH=1, GLIA_WITH_TISSDB=1, GLIA_TISSDB_SOURCE,
+  GLIA_TISSDB_PORT, GLIA_TISSDB_REPOSITORY
 EOF
 }
 
@@ -97,6 +106,37 @@ is_quanta_glia_repo() {
         [ -f "$1/CMakeLists.txt" ] &&
         [ -f "$1/src/app/glia_main.cpp" ] &&
         [ -f "$1/data/rules.xml" ]
+}
+
+# The top of a quanta_tissu checkout, given it or its tissdb directory.
+tissdb_checkout() {
+    for candidate in "$1" "$1/.."; do
+        if [ -f "$candidate/tissdb/Makefile" ] && [ -f "$candidate/tissdb/main.cpp" ] && [ -d "$candidate/quanta_tissu" ]; then
+            (cd "$candidate" && pwd)
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Whether something answers on the port of this computer. Unknown (2) without curl or wget.
+port_in_use() {
+    if command -v curl >/dev/null 2>&1; then
+        curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$1/"
+        [ $? -ne 7 ]
+        return $?
+    fi
+    if command -v wget >/dev/null 2>&1; then
+        wget -q -T 2 -t 1 -O /dev/null "http://127.0.0.1:$1/" 2>/dev/null
+        [ $? -ne 4 ]
+        return $?
+    fi
+    return 2
+}
+
+# A line of glia tissdb status, such as tissdb_plugin_on.
+tissdb_fact() {
+    GLIA_HOME="$GLIA_HOME_DIR" "$1" tissdb status 2>/dev/null | sed -n "s/^$2 = //p"
 }
 
 detect_cores() {
@@ -262,6 +302,10 @@ main() {
     NO_PATH="${GLIA_NO_PATH:-0}"
     UNINSTALL=0
     FORCE_CLONE=0
+    WITH_TISSDB="${GLIA_WITH_TISSDB:-0}"
+    TISSDB_SOURCE="${GLIA_TISSDB_SOURCE:-}"
+    TISSDB_PORT="${GLIA_TISSDB_PORT:-}"
+    TISSDB_REPOSITORY="${GLIA_TISSDB_REPOSITORY:-}"
 
     if [ -n "${GLIA_REPO_URL:-}" ]; then
         FORCE_CLONE=1
@@ -345,6 +389,19 @@ main() {
                 UNINSTALL=1
                 shift
                 ;;
+            --with-tissdb)
+                WITH_TISSDB=1
+                shift
+                ;;
+            --tissdb-source|--tissdb-port|--tissdb-repository)
+                [ $# -ge 2 ] || die "$1 needs a value"
+                case "$1" in
+                    --tissdb-source) TISSDB_SOURCE="$2" ;;
+                    --tissdb-port) TISSDB_PORT="$2" ;;
+                    --tissdb-repository) TISSDB_REPOSITORY="$2" ;;
+                esac
+                shift 2
+                ;;
             -h|--help)
                 usage
                 exit 0
@@ -354,6 +411,24 @@ main() {
                 ;;
         esac
     done
+
+    # Any of the TissDB options asks for TissDB.
+    if [ -n "${TISSDB_SOURCE}${TISSDB_PORT}${TISSDB_REPOSITORY}" ]; then
+        WITH_TISSDB=1
+    fi
+    TISSDB_PORT="${TISSDB_PORT:-9876}"
+    case "$TISSDB_PORT" in
+        *[!0-9]*|"") die "--tissdb-port needs a number from 1024 to 65535, not '${TISSDB_PORT}'" ;;
+    esac
+    if [ "$TISSDB_PORT" -lt 1024 ] || [ "$TISSDB_PORT" -gt 65535 ]; then
+        die "--tissdb-port needs a number from 1024 to 65535, not '${TISSDB_PORT}'"
+    fi
+    if [ -n "$TISSDB_SOURCE" ]; then
+        TISSDB_SOURCE=$(expand_tilde "$TISSDB_SOURCE")
+    fi
+    if [ -n "$TISSDB_REPOSITORY" ]; then
+        TISSDB_REPOSITORY=$(expand_tilde "$TISSDB_REPOSITORY")
+    fi
 
     BIN_DIR=$(expand_tilde "$BIN_DIR")
     GLIA_HOME_DIR=$(expand_tilde "$GLIA_HOME_DIR")
@@ -372,6 +447,12 @@ main() {
 
     if [ "$UNINSTALL" -eq 1 ]; then
         target_bin="${BIN_DIR}/${BIN_NAME}"
+        # The data goes back into the data directory, with a backup, before glia goes.
+        if [ -x "$target_bin" ] && [ "$(tissdb_fact "$target_bin" tissdb_plugin_on)" = "1" ]; then
+            info "The TissDB plugin is on: exporting its database into the data directory first..."
+            GLIA_HOME="$GLIA_HOME_DIR" "$target_bin" tissdb off --yes ||
+                die "The TissDB plugin couldn't be turned off, so nothing was removed."
+        fi
         if [ -f "$target_bin" ]; then
             rm -f "$target_bin"
             ok "Removed ${target_bin}"
@@ -399,8 +480,18 @@ main() {
     }
     trap cleanup EXIT INT TERM
 
+    STEP=0
+    STEPS=5
+    if [ "$WITH_TISSDB" -eq 1 ]; then
+        STEPS=8
+    fi
+    next_step() {
+        STEP=$((STEP + 1))
+        step "[${STEP}/${STEPS}] $1"
+    }
+
     # --- Step 1: Locate or fetch source ---
-    step "[1/5] Locating QuantaGlia source..."
+    next_step "Locating QuantaGlia source..."
     RESOLVED_SRC=""
     if [ -n "$SOURCE_DIR" ]; then
         is_quanta_glia_repo "$SOURCE_DIR" || die "Directory '${SOURCE_DIR}' does not look like a QuantaGlia checkout."
@@ -433,8 +524,14 @@ main() {
         ok "Downloaded source to temporary workspace"
     fi
 
+    # --- TissDB comes first, as it is what most often fails ---
+    if [ "$WITH_TISSDB" -eq 1 ]; then
+        install_tissdb_source
+        build_tissdb
+    fi
+
     # --- Step 2: Check toolchain & build ---
-    step "[2/5] Checking toolchain and building glia..."
+    next_step "Checking toolchain and building glia..."
     CXX_BIN=""
     if command -v g++ >/dev/null 2>&1; then
         CXX_BIN="g++"
@@ -541,7 +638,7 @@ main() {
 
     # --- Step 3: Optional verification tests ---
     if [ "$WITH_TESTS" -eq 1 ]; then
-        step "[3/5] Running verification tests..."
+        next_step "Running verification tests..."
         if [ -n "$TEST_BIN" ] && [ -f "$TEST_BIN" ]; then
             if (cd "$RESOLVED_SRC" && "$TEST_BIN" < /dev/null); then
                 ok "Verification tests passed"
@@ -552,11 +649,11 @@ main() {
             warn "sorrel_test binary not found; skipping verification suite."
         fi
     else
-        step "[3/5] Skipping optional SDD test suite (pass --with-tests to run it)..."
+        next_step "Skipping optional SDD test suite (pass --with-tests to run it)..."
     fi
 
     # --- Step 4: Install binary and rules ---
-    step "[4/5] Installing glia binary and rules..."
+    next_step "Installing glia binary and rules..."
     mkdir -p "$BIN_DIR"
     BIN_DIR=$(cd "$BIN_DIR" && pwd)
     DEST_BIN="${BIN_DIR}/${BIN_NAME}"
@@ -580,8 +677,12 @@ main() {
 
     install_rules_file "${RESOLVED_SRC}/data/rules.xml" "$GLIA_HOME_DIR"
 
+    if [ "$WITH_TISSDB" -eq 1 ]; then
+        turn_tissdb_on
+    fi
+
     # --- Step 5: Configure PATH and verify execution from outside repo ---
-    step "[5/5] Configuring PATH and verifying installation..."
+    next_step "Configuring PATH and verifying installation..."
     if [ "$NO_PATH" -eq 0 ]; then
         configure_shell_path "$BIN_DIR"
     else
@@ -600,6 +701,11 @@ main() {
         die "Installed binary failed smoke test ('glia status')."
 
     ok "Verified executable: $(printf '%s' "$ABOUT_OUT" | head -n 1)"
+    if [ "$WITH_TISSDB" -eq 1 ] && [ "$TISSDB_EXPECTED_ON" -eq 1 ]; then
+        [ "$(tissdb_fact "$DEST_BIN" tissdb_plugin_on)" = "1" ] || die "The TissDB plugin isn't on after installing."
+        [ "$(tissdb_fact "$DEST_BIN" tissdb_server_answers)" = "1" ] || die "The TissDB server doesn't answer on port ${TISSDB_PORT}."
+        ok "Verified TissDB: the plugin is on, and the server answers on port ${TISSDB_PORT}"
+    fi
 
     printf '\n%s====================================================%s\n' "$C_GREEN" "$C_NC"
     printf '%s   QuantaGlia is installed and ready to run!        %s\n' "$C_GREEN" "$C_NC"
@@ -608,7 +714,102 @@ main() {
     printf 'Rules:   %s/rules.xml\n' "$GLIA_HOME_DIR"
     printf 'Run TUI: glia              (press 0 for the Planning panel, H for keys, Q to quit)\n'
     printf 'Agent:   glia plan status  (edit ~/.glia/workflow/workflow.md concurrently)\n'
-    printf 'Help:    glia --help\n\n'
+    printf 'Help:    glia --help\n'
+    if [ "$WITH_TISSDB" -eq 1 ]; then
+        printf 'TissDB:  %s\n' "$TISSDB_SUMMARY"
+    fi
+    printf '\n'
+}
+
+# --- With --with-tissdb: the source and the build, before glia's ---
+install_tissdb_source() {
+    next_step "Locating the TissDB source..."
+    TISSDB_EXPECTED_ON=0
+    # A port in use is found out now, before anything is built. Glia's own server can use its port.
+    if [ "$(tissdb_fact "${BIN_DIR}/${BIN_NAME}" tissdb_plugin_on 2>/dev/null)" != "1" ]; then
+        port_state=0
+        port_in_use "$TISSDB_PORT" || port_state=$?
+        case $port_state in
+            0) die "Port ${TISSDB_PORT} is in use. Give another with --tissdb-port." ;;
+            2) warn "Neither curl nor wget was found, so port ${TISSDB_PORT} wasn't checked." ;;
+        esac
+    fi
+    if [ -n "$TISSDB_SOURCE" ]; then
+        TISSDB_SRC=$(tissdb_checkout "$TISSDB_SOURCE") ||
+            die "'${TISSDB_SOURCE}' isn't a quanta_tissu checkout: it needs tissdb/Makefile, tissdb/main.cpp and quanta_tissu/."
+        ok "Using the TissDB source at ${TISSDB_SRC}"
+        return
+    fi
+    TISSDB_SRC="${GLIA_HOME_DIR}/tissdb/src"
+    if tissdb_checkout "$TISSDB_SRC" >/dev/null; then
+        ok "Using the TissDB source cloned before, at ${TISSDB_SRC}"
+        return
+    fi
+    command -v git >/dev/null 2>&1 || die "git is needed to clone TissDB. Install git, or give --tissdb-source DIR."
+    mkdir -p "${GLIA_HOME_DIR}/tissdb"
+    rm -rf "${TISSDB_SRC}.new"
+    info "Cloning ${DEFAULT_TISSDB_URL}..."
+    git clone --depth 1 "$DEFAULT_TISSDB_URL" "${TISSDB_SRC}.new" || die "Failed to clone ${DEFAULT_TISSDB_URL}."
+    tissdb_checkout "${TISSDB_SRC}.new" >/dev/null || die "The clone isn't a quanta_tissu checkout."
+    rm -rf "$TISSDB_SRC"
+    mv "${TISSDB_SRC}.new" "$TISSDB_SRC"
+    ok "Cloned TissDB into ${TISSDB_SRC}"
+}
+
+build_tissdb() {
+    next_step "Building TissDB (a few minutes)..."
+    TISSDB_MAKE=""
+    for candidate in make mingw32-make gmake; do
+        if command -v "$candidate" >/dev/null 2>&1; then
+            TISSDB_MAKE="$candidate"
+            break
+        fi
+    done
+    [ -n "$TISSDB_MAKE" ] || die "make is needed to build TissDB, with a C++17 compiler."
+    TISSDB_BUILD="${GLIA_HOME_DIR}/tissdb/build"
+    mkdir -p "$TISSDB_BUILD"
+    if ! "$TISSDB_MAKE" -C "${TISSDB_SRC}/tissdb" "BUILD_DIR=${TISSDB_BUILD}" all > "${GLIA_HOME_DIR}/tissdb/build.log" 2>&1; then
+        tail -n 8 "${GLIA_HOME_DIR}/tissdb/build.log" >&2
+        die "TissDB didn't build, so glia wasn't installed. The whole output is in ${GLIA_HOME_DIR}/tissdb/build.log."
+    fi
+    [ -f "${TISSDB_BUILD}/tissdb${BIN_EXT}" ] || die "TissDB's build made no ${TISSDB_BUILD}/tissdb${BIN_EXT}."
+    ok "Built ${TISSDB_BUILD}/tissdb${BIN_EXT}"
+}
+
+# The plugin is turned on by glia itself, as File > Plugins does it. It is the default from now on.
+turn_tissdb_on() {
+    next_step "Turning the TissDB plugin on..."
+    on=$(tissdb_fact "$DEST_BIN" tissdb_plugin_on)
+    installed=$(tissdb_fact "$DEST_BIN" tissdb_installed)
+    if [ "$on" = "1" ]; then
+        # Importing again would put the files over records changed in TissDB.
+        GLIA_HOME="$GLIA_HOME_DIR" "$DEST_BIN" tissdb restart || { warn "TissDB couldn't be restarted."; exit 3; }
+        TISSDB_EXPECTED_ON=1
+        TISSDB_SUMMARY="on: the new server holds the records it had"
+        return
+    fi
+    if [ "$installed" = "1" ]; then
+        ok "The TissDB plugin was installed before and is off. 'glia tissdb on' restores a backup or installs afresh."
+        TISSDB_SUMMARY="installed, off: run 'glia tissdb on' to restore a backup or install afresh"
+        return
+    fi
+    repository="$TISSDB_REPOSITORY"
+    case "$RESOLVED_SRC" in
+        "$WORK_DIR"/*) ;;                  # a temporary clone, removed at the end
+        *) [ -n "$repository" ] || repository="$RESOLVED_SRC" ;;
+    esac
+    if [ -z "$repository" ]; then
+        warn "glia was installed from a temporary clone, so there is no repository to keep in TissDB."
+        TISSDB_SUMMARY="built: run 'glia tissdb on' in your glia checkout to turn it on"
+        return
+    fi
+    [ -d "$repository/data" ] || die "'${repository}' has no data directory to keep in TissDB."
+    if ! (cd "$repository" && GLIA_HOME="$GLIA_HOME_DIR" "$DEST_BIN" tissdb on --source=local "--path=${TISSDB_SRC}" "--port=${TISSDB_PORT}" --yes); then
+        warn "glia is installed, but the TissDB plugin couldn't be turned on. It stays off."
+        exit 3
+    fi
+    TISSDB_EXPECTED_ON=1
+    TISSDB_SUMMARY="on: ${repository}/data is kept in TissDB on port ${TISSDB_PORT}"
 }
 
 main "$@"

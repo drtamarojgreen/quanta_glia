@@ -5,6 +5,8 @@
 #include "../../util/string_utils.h"
 #include "../../util/unicode.h"
 #include <algorithm>
+#include <cstring>
+#include <limits>
 #include <cctype>
 #include <chrono>
 #include <csignal>
@@ -265,13 +267,32 @@ UINT savedWinOutCP = 0;
 bool winModesSaved = false;
 
 UINT codePageBefore = 0;  // the screen's, which lasts through the commands it runs
+bool alternateScreen = false;
 
+// A sequence for the console, which takes it while it processes them.
+void writeSequence(const char* sequence) {
+    HANDLE outH = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD mode = 0;
+    if (outH == INVALID_HANDLE_VALUE || !outH || !GetConsoleMode(outH, &mode)) return;
+    SetConsoleMode(outH, mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+    DWORD written = 0;
+    WriteConsoleA(outH, sequence, static_cast<DWORD>(std::strlen(sequence)), &written, nullptr);
+    SetConsoleMode(outH, mode);
+}
+
+// The dashboard is drawn on the alternate screen, which has no scrollback. On the main one, Windows
+// Terminal and the console keep the mouse wheel to scroll their own history, and a long dialog
+// can't be scrolled with it.
 void useUtf8() {
     if (codePageBefore == 0) codePageBefore = GetConsoleOutputCP();
     SetConsoleOutputCP(CP_UTF8);
+    if (!alternateScreen) writeSequence("\033[?1049h");
+    alternateScreen = true;
 }
 
 void restoreCodePage() {
+    if (alternateScreen) writeSequence("\033[?1049l");
+    alternateScreen = false;
     if (codePageBefore != 0) SetConsoleOutputCP(codePageBefore);
     codePageBefore = 0;
 }
@@ -1159,7 +1180,7 @@ void Screen::drawPopup(std::vector<std::string>& rows, int columns) {
     remember(buttonHits, Group::PopupButtons);
     const std::string position = count > m_bodyHeight
         ? " " + tr("{0}-{1} of {2}", {std::to_string(m_popupScroll + 1), std::to_string(m_popupScroll + m_bodyHeight),
-                                     std::to_string(count)}) + " "
+                                     std::to_string(count)}) + ", " + tr("PgUp/PgDn scroll") + " "
         : "";
     box.push_back(border + corner + across(std::max(0, width - 3 - displayWidth(position))) + surface + position + border + across(1) + corner);
 
@@ -1868,6 +1889,13 @@ std::string Screen::read(const std::string& prompt, const std::function<void()>&
             case Key::WheelDown: scroll() += kWheelLines; break;
             case Key::PageUp: scroll() -= m_bodyHeight; break;
             case Key::PageDown: scroll() += m_bodyHeight; break;
+            // The ends of a dialog. A page keeps Home and End for what it does with them.
+            case Key::Home:
+                if (popup) scroll() = 0;
+                break;
+            case Key::EndOfLine:
+                if (popup) scroll() = std::numeric_limits<int>::max() / 2;
+                break;
             default: break;
         }
         if (!moreToRead()) draw(prompt, typed);  // pasted text is drawn once

@@ -18,6 +18,7 @@ See [CHANGELOG.md](CHANGELOG.md) for what has changed in each release. The dashb
 | [Timed sips](#timed-sips) | Development in small increments, each with a targeted test, a time limit and a completion time in the checkout | `sorrel sip` |
 | [Sips panel](#sips-panel) | Shows the completed sips, when each was completed and how long it took | Work menu, `$`, or `sorrel sips` |
 | [VisionLint panel](#visionlint-panel) | Shows the errors and warnings of a build or test log, and can try fixes in copies of the project | Work menu, `@`, or `visionlint --report LOG` |
+| [TissDB plugin](#tissdb-plugin) | Keeps the data directory in a TissDB database, installed from a local checkout or the repository | File > Plugins, or `glia tissdb on` |
 | [Update Local](#update-local) | Mirrors an untracked source directory into a local repository, then asks to commit | Workspace, `U`, or `glia update-local` |
 | [Taskbox](#taskbox) | Tasks with time frames on a timeline, with bars to drag and warnings when late | Work menu, `J` |
 | [Workflows](#workflows) | Edits workflow templates and sends their tasks to the Taskbox | Work menu, `Z` |
@@ -159,7 +160,11 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 | `--ref REF` | `-Ref REF` | `GLIA_REF` | Git branch, tag, or commit SHA to install |
 | `--with-tests` | `-WithTests` | `GLIA_WITH_TESTS=1` | Build and run `sorrel_test` before installing |
 | `--no-path` | `-NoPath` | `GLIA_NO_PATH=1` | Skip modifying shell profile files / User `PATH` |
-| `--uninstall` | `-Uninstall` | — | Remove the installed `glia`, `sorrel` and `visionlint` (leaves `~/.glia` data untouched) |
+| `--with-tissdb` | `-WithTissdb` | `GLIA_WITH_TISSDB=1` | Install [TissDB](#tissdb-plugin) before glia, and turn the TissDB plugin on |
+| `--tissdb-source DIR` | `-TissdbSource DIR` | `GLIA_TISSDB_SOURCE` | A quanta_tissu checkout to build TissDB from (default: clone it into `~/.glia/tissdb/src`) |
+| `--tissdb-port N` | `-TissdbPort N` | `GLIA_TISSDB_PORT` | TissDB's port (default: 9876). A port in use stops the installer before it builds anything |
+| `--tissdb-repository DIR` | `-TissdbRepository DIR` | `GLIA_TISSDB_REPOSITORY` | Whose `data` directory goes into TissDB (default: the checkout being installed, unless it is a temporary clone) |
+| `--uninstall` | `-Uninstall` | — | Remove the installed `glia`, `sorrel` and `visionlint` (leaves `~/.glia` data untouched). With the TissDB plugin on, its database is exported into the data directory first |
 | `-h`, `--help` | `-Help` | — | Print installer usage information |
 
 ---
@@ -500,6 +505,35 @@ visionlint build.log .           # also tries the alternatives, in copies of thi
 
 ![VisionLint page: two errors and a warning from a build log, with their counts and the Log, Lint Again, Source and Try Fixes buttons](images/visionlint.png)
 
+### TissDB plugin
+
+File > Plugins lists **tissdb** under Built in. Turning it on and applying (`y`) installs [TissDB](https://github.com/drtamarojgreen/quanta_tissu) and keeps this repository's `data` directory in it. The installer lists its steps first, then asks:
+
+- **Source:** Local, a quanta_tissu checkout on this computer, which is built without being changed, or Repository, cloned from GitHub into `~/.glia/tissdb/src`.
+- **Port:** 9876 unless you give another. A port that something already listens on is asked again.
+
+Then it builds the server, starts it, reads each file of `data` into records of tables of its kind (`qtl_tasks`, `qtl_symptoms` and `qtl_remediation_tasks` for `qtl.xml`, `bypasses`, `rules_commands` and the other `rules_` tables, `catalog_entries` for the translations, `text_lines` for the logs, and [more](docs/instructions.md#tissdb-plugin)), writes a first SQL backup and turns the plugin on, naming each step as it goes. While it is on, glia reads its tasks and bypasses from those records, and says so when it can't. The files stay where they are.
+
+glia's own files are kept in TissDB too, as records, and glia and sorrel read and write them there while the plugin is on: the Taskbox's tasks, the shared plan and the repository task lists, the main workflow and its templates, the command history, saved configurations and macros, the plugin selection and the language in `~/.glia`, and the repository's `state.json` and `audit.ledger`. `rules.xml`, `~/.glia/plugins`, TissDB's own files, translations, archives and the plans' coordination files in `~/.glia/collab` stay on the disk. Turning the plugin on reads those files into TissDB, and turning it off writes them back.
+
+Turning it off writes a SQL backup to `~/.glia/tissdb/backups`, makes the files of `data` again from the records, without the comments and spacing that records don't hold, and stops the server. Turning it on again asks whether to restore a backup or to make a new installation.
+
+```bash
+glia tissdb on                                    # the same steps, asked in the terminal
+glia tissdb on --source=local --path=~/src/quanta_tissu --port=9876 --yes
+glia tissdb status                                # on or off, the port, the backups and the files
+glia tissdb off --yes                             # backup, export, stop
+glia tissdb on --restore --yes                    # the newest backup
+```
+
+To install TissDB with glia, and have the plugin on from the start, give the installer `--with-tissdb` (`-WithTissdb` in PowerShell). It builds TissDB first, as that is what most often fails, then glia, then runs `glia tissdb on` for the checkout being installed. Run again, it runs `glia tissdb restart` instead, which keeps the records in TissDB.
+
+```bash
+sh install.sh --with-tissdb --tissdb-source ~/src/quanta_tissu --tissdb-port 9876
+```
+
+Building TissDB needs make and a C++17 compiler; the repository source also needs git. This version of TissDB doesn't keep records when its server restarts, so glia restores the newest backup into a server it had to start, and says so.
+
 ### Update Local
 
 `U` on the Workspace, or its **Update Local** button, asks for a source directory, which needn't be a git repository, and a local repository, usually one with a remote and an upstream. It shows what would change, and after you agree it replaces the changed files, removes the deleted ones and adds new ones. Nothing is merged. Then it asks whether to commit those files.
@@ -512,6 +546,7 @@ glia update-local ~/downloads/project ~/src/project              # ask, update, 
 - Ignored files, and compiled binaries that the local repository doesn't track, aren't copied.
 - Uncommitted local changes and untracked local files are left as they are.
 - Removing over half of the tracked files asks again.
+- Where git checks links out as files (`core.symlinks=false`, as git for Windows does) links are left as they are, and where it ignores case (`core.ignorecase=true`) files renamed only in letter case are. Both are listed, and the rest is committed.
 - Nothing is fetched, pushed or written to the source. Pull in the local repository before the source is copied from it, or the update takes out what was pulled since.
 
 The [command reference](docs/instructions.md#update-local) has each mark of the preview and the exit codes.

@@ -129,7 +129,7 @@ public:
 
 private:
     TimedTask* findTask(int id);
-    std::filesystem::file_time_type modified() const;
+    std::string modified() const;  // the revision of the file
 
     std::filesystem::path m_path;
     std::vector<TimedTask> m_tasks;
@@ -138,7 +138,7 @@ private:
     int m_zoom = 0;
     bool m_utc = false;
     std::string m_status;
-    std::filesystem::file_time_type m_loadedAt{};
+    std::string m_loadedAt;  // the file's revision when it was read
     std::optional<Scale> m_fixedScale;  // while a bar is dragged, so that the columns stay where they are
 };
 

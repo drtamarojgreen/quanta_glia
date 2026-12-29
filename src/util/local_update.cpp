@@ -48,6 +48,11 @@ bool isSubmodule(const Entry& entry) {
     return submodule;
 }
 
+bool isLink(const Entry& entry) {
+    const bool link = entry.mode == "120000";
+    return link;
+}
+
 bool isFile(const Entry& entry) {
     const bool file = entry.mode == "100644" || entry.mode == "100755";
     return file;
@@ -115,6 +120,8 @@ struct Repository {
     fs::path gitDirectory;
     fs::path common;
     std::string head;  // empty before the first commit
+    bool symlinks = true;  // false where links are checked out as files, as git for Windows does
+    bool ignoresCase = false;  // as on Windows and macOS
     std::vector<std::string> conversion;  // its settings for how files are read
 
     Run call(const std::vector<std::string>& arguments, const fs::path& input = {}) const;
@@ -158,6 +165,10 @@ Repository openRepository(const fs::path& path) {
         repository.conversion.push_back("-c");
         repository.conversion.push_back(key + "=" + trim(value.output));
     }
+    const Run symlinks = repository.call({"config", "--type=bool", "--get", "core.symlinks"});
+    repository.symlinks = symlinks.exitCode != 0 || trim(symlinks.output) != "false";
+    const Run ignorecase = repository.call({"config", "--type=bool", "--get", "core.ignorecase"});
+    repository.ignoresCase = ignorecase.exitCode == 0 && trim(ignorecase.output) == "true";
     return repository;
 }
 
@@ -507,6 +518,17 @@ Survey Engine::survey() {
     for (const auto& item : local) considered.insert(item.first);
     for (const auto& item : source) considered.insert(item.first);
 
+    // Where case is ignored, a file and its other-case name are one file, which git can neither
+    // remove and add by name nor commit.
+    std::map<std::string, int> spellings;
+    std::set<std::string> caseOnly;
+    if (m_local.ignoresCase) {
+        for (const auto& path : considered) ++spellings[toLower(path)];
+        for (const auto& path : considered) {
+            if (spellings[toLower(path)] > 1) caseOnly.insert(path);
+        }
+    }
+
     Paths differing;
     for (const auto& path : considered) {
         const Entry s = at(source, path);
@@ -528,7 +550,11 @@ Survey Engine::survey() {
             linkInTheWay = linkInTheWay || (linked && !goes && !replacement);
             if (linked) break;
         }
+        // git apply writes a link as a file there, which would then differ from what was planned.
+        const bool link = !m_local.symlinks && (isLink(s) || isLink(l));
         if (inRepository) plan.excluded.push_back({Reason::Submodule, path});
+        else if (link) plan.skipped.push_back({Reason::Link, path});
+        else if (caseOnly.count(path)) plan.skipped.push_back({Reason::Case, path});
         else if (linkInTheWay || outsideCheckout.count(path)) plan.skipped.push_back({Reason::Blocked, path});
         else differing.push_back(path);
     }
@@ -781,6 +807,8 @@ const char* describe(Reason reason) {
         case Reason::Artifact: return "is a compiled file that isn't tracked";
         case Reason::Submodule: return "is in a repository of its own";
         case Reason::Hidden: return "is hidden, and the source has no hidden files";
+        case Reason::Case: return "differs from another file only in letter case, which this repository ignores (core.ignorecase=true)";
+        case Reason::Link: return "is a symbolic link, and this repository checks links out as files (core.symlinks=false)";
     }
     return "";
 }

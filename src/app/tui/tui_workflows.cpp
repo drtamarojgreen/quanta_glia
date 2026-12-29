@@ -1,5 +1,6 @@
 #include "tui_workflows.h"
 #include "tui_planning.h"
+#include "../../util/app_files.h"
 #include "../../util/i18n.h"
 #include "../../util/string_utils.h"
 #include <algorithm>
@@ -84,7 +85,7 @@ const std::string& WorkflowTemplates::statusMessage() const {
 
 std::string WorkflowTemplates::origin(const std::string& name) const {
     std::error_code ec;
-    if (name == kMain) return fs::is_regular_file(GliaPaths::configFile(), ec) ? tr("main workflow, changed") : tr("main workflow");
+    if (name == kMain) return glia::util::appfiles::exists(GliaPaths::configFile()) ? tr("main workflow, changed") : tr("main workflow");
     if (!RepoTemplates::isBuiltin(name)) return tr("custom");
     return RepoTemplates::hasFile(name) ? tr("built-in, changed") : tr("built-in");
 }
@@ -96,7 +97,7 @@ std::string WorkflowTemplates::filePath() const {
 
 bool WorkflowTemplates::canRestore() const {
     std::error_code ec;
-    const bool restorable = m_current == kMain ? fs::is_regular_file(GliaPaths::configFile(), ec) : RepoTemplates::hasFile(m_current);
+    const bool restorable = m_current == kMain ? glia::util::appfiles::exists(GliaPaths::configFile()) : RepoTemplates::hasFile(m_current);
     return restorable;
 }
 
@@ -307,7 +308,8 @@ bool WorkflowTemplates::restore() {
     }
     std::string error;
     std::error_code ec;
-    const bool removed = m_current == kMain ? fs::remove(GliaPaths::configFile(), ec) : RepoTemplates::removeFile(m_current, error);
+    const bool removed = m_current == kMain ? (error = glia::util::appfiles::remove(GliaPaths::configFile())).empty()
+                                            : RepoTemplates::removeFile(m_current, error);
     if (!removed || ec) {
         m_status = error.empty() ? "Unable to remove " + filePath() + ": " + ec.message() : error;
         return false;

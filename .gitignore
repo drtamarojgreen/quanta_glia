@@ -21,6 +21,7 @@ test_log_reader_file.txt
 /test_tui_core
 /test_tui_utils
 /test_remove_binaries
+/test_tissdb
 /tests/sdd/bin/
 *.o
 *.obj

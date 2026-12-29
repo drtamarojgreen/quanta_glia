@@ -2,6 +2,7 @@
 #include "tui_core.h"
 #include "tui_screen.h"
 #include "../glia_workflow_cmds.h"
+#include "../../util/app_files.h"
 #include "../../util/i18n.h"
 #include "../../util/string_utils.h"
 #include "../../util/unicode.h"
@@ -455,6 +456,8 @@ std::vector<std::string> PlanningEditor::splitLines(const std::string& text) {
 }
 
 bool PlanningEditor::atomicWriteFile(const std::filesystem::path& target, const std::string& content) {
+    // Kept in TissDB while its plugin is on.
+    if (glia::util::appfiles::held(target)) return glia::util::appfiles::write(target, content).empty();
     std::error_code ec;
     if (target.has_parent_path()) std::filesystem::create_directories(target.parent_path(), ec);
     const uint64_t seq = ++g_tmpCounter;
@@ -487,6 +490,13 @@ bool PlanningEditor::atomicWriteFile(const std::filesystem::path& target, const 
 }
 
 bool PlanningEditor::readLinesFromFile(const std::filesystem::path& target, std::vector<std::string>& out) {
+    if (glia::util::appfiles::held(target)) {
+        std::string content;
+        bool exists = false;
+        if (!glia::util::appfiles::read(target, content, exists).empty() || !exists) return false;
+        out = splitLines(content);
+        return true;
+    }
     std::error_code ec;
     if (!std::filesystem::is_regular_file(target, ec)) return false;
     std::ifstream in(target, std::ios::binary);

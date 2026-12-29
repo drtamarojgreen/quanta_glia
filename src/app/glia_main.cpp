@@ -2,6 +2,8 @@
 #include "command_loader.h"
 #include "command_factory.h"
 #include "plugins.h"
+#include "tissdb_plugin.h"
+#include "glia_tissdb_cmd.h"
 #include "version.h"
 #include "../util/benchmark_utils.h"
 #include "glia_git_cmds.h"
@@ -94,6 +96,7 @@ void registerAllCreators() {
     registerCommand<CleanCommand>("CleanCommand");
     registerCommand<PlanCommand>("PlanCommand");
     registerCommand<UpdateLocalCommand>("UpdateLocalCommand");
+    registerCommand<TissdbCommand>("TissdbCommand");
 }
 
 int main(int argc, char** argv) {
@@ -139,6 +142,8 @@ int main(int argc, char** argv) {
         }
         // Only now, so that a plugin which is turned on later has the registry too.
         registry.turnOffPlugins(plugins::turnedOff());
+        // With the TissDB plugin on, the data directory is read from its database.
+        tissdb_plugin::useDatabase();
 
         glia::cli::ArgumentParser parser;
         parser.parse(argc, argv);
@@ -187,6 +192,7 @@ int main(int argc, char** argv) {
                       << ": " << result.userMessage << std::endl;
         }
         for (const auto& hint : result.hints) std::cout << "  * " << hint << std::endl;
+        for (const auto& notice : tissdb_plugin::takeNotices()) std::cerr << "TissDB plugin: " << notice << std::endl;
 
         return static_cast<int>(result.code);
     } catch (const std::exception& e) {

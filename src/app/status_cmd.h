@@ -88,6 +88,7 @@ private:
     bool browseAnyFile();
     std::optional<std::string> browseFor(const std::string& id, const std::string& text);
     void selectPlugins();
+    void switchTissdb(bool on, const std::function<Frame()>& page);
     bool setPluginsOff(const std::set<std::string>& off, const std::string& title);
     void saveConfiguration(bool asNew);
     void clearConfiguration();

@@ -68,6 +68,7 @@ set(SOURCES
     src/app/tui/tui_configuration.cpp
     src/app/tui/tui_browser.cpp
     src/app/status_actions.cpp
+    src/app/tissdb_plugin.cpp
     src/app/tui/tui_taskbox.cpp
     src/app/tui/tui_workflows.cpp
     src/app/status_tasks.cpp
@@ -96,6 +97,13 @@ set(SOURCES
     src/core/state.cpp
     src/util/repo_archive.cpp
     src/util/xml_parser.cpp
+    src/util/data_files.cpp
+    src/util/app_files.cpp
+    src/util/json_value.cpp
+    src/util/http_client.cpp
+    src/util/tissdb_client.cpp
+    src/util/tissdb_store.cpp
+    src/util/tissdb_service.cpp
     src/util/translator.cpp
     src/util/unicode.cpp
     src/util/i18n.cpp
@@ -117,6 +125,13 @@ set(SOURCES
 set(GLIA_SOURCES_NO_MAIN
     src/util/repo_archive.cpp
     src/util/xml_parser.cpp
+    src/util/data_files.cpp
+    src/util/app_files.cpp
+    src/util/json_value.cpp
+    src/util/http_client.cpp
+    src/util/tissdb_client.cpp
+    src/util/tissdb_store.cpp
+    src/util/tissdb_service.cpp
     src/util/translator.cpp
     src/util/unicode.cpp
     src/util/i18n.cpp
@@ -124,6 +139,8 @@ set(GLIA_SOURCES_NO_MAIN
     src/core/state.cpp
     src/app/command_loader.cpp
     src/app/plugins.cpp
+    src/app/tissdb_plugin.cpp
+    src/app/glia_tissdb_cmd.cpp
     src/app/command_factory.cpp
     src/app/glia_git_cmds.cpp
     src/app/glia_workspace_cmds.cpp
@@ -235,6 +252,9 @@ target_include_directories(test_tui_core PRIVATE src)
 add_executable(test_tui_utils tests/unit/test_tui_utils.cpp ${GLIA_SOURCES_NO_MAIN})
 target_include_directories(test_tui_utils PRIVATE src)
 
+add_executable(test_tissdb tests/unit/test_tissdb.cpp src/util/json_value.cpp src/util/http_client.cpp src/util/tissdb_client.cpp src/util/tissdb_store.cpp src/util/tissdb_service.cpp src/util/user_files.cpp src/util/app_files.cpp src/util/unicode.cpp src/util/xml_parser.cpp)
+target_include_directories(test_tissdb PRIVATE src)
+
 add_executable(test_remove_binaries tests/unit/test_remove_binaries.cpp ${GLIA_SOURCES_NO_MAIN})
 add_dependencies(test_remove_binaries install_rules)
 target_include_directories(test_remove_binaries PRIVATE src)
@@ -278,6 +298,7 @@ add_executable(sorrel_test
     src/app/tui/tui_configuration.cpp
     src/app/tui/tui_browser.cpp
     src/app/status_actions.cpp
+    src/app/tissdb_plugin.cpp
     src/app/tui/tui_taskbox.cpp
     src/app/tui/tui_workflows.cpp
     src/app/status_tasks.cpp
@@ -300,6 +321,13 @@ add_executable(sorrel_test
     src/app/glia_plan_cmd.cpp
     src/util/repo_archive.cpp
     src/util/xml_parser.cpp
+    src/util/data_files.cpp
+    src/util/app_files.cpp
+    src/util/json_value.cpp
+    src/util/http_client.cpp
+    src/util/tissdb_client.cpp
+    src/util/tissdb_store.cpp
+    src/util/tissdb_service.cpp
     src/util/translator.cpp
     src/util/unicode.cpp
     src/util/i18n.cpp
@@ -332,6 +360,16 @@ foreach(card agent_utils evaluators pruner quanta_glia)
     target_include_directories(sdd_${card} PRIVATE tests/sdd/cpp)
 endforeach()
 target_sources(sdd_quanta_glia PRIVATE tests/sdd/cards/QuantaGliaClass.cpp)
+
+# The TissDB plugin talks to its server over sockets.
+if(WIN32)
+    foreach(program glia sorrel sorrel_test test_tissdb test_qtl test_rules test_workflow test_core_modules test_tui_core test_tui_utils test_remove_binaries)
+        target_link_libraries(${program} PRIVATE ws2_32)
+    endforeach()
+endif()
+if(MINGW)
+    target_link_options(test_tissdb PRIVATE -static -static-libgcc -static-libstdc++)
+endif()
 
 enable_testing()
 add_test(NAME sdd_glia_cards COMMAND sorrel_test)

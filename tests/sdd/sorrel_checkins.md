@@ -317,3 +317,202 @@
   - Limit: 720s
   - Test: exit=0 ms=214915 limit=480s bash ../regress7.sh
   - Closed: 2026-12-28T19:55:54Z
+
+- update_local_symlinks_sip: Update Local commits in a repository with core.symlinks=false, leaving the links it can't write and naming them
+  - Started: 2026-12-29T20:54:09Z
+  - Limit: 900s
+  - Test: exit=0 ms=644 limit=60s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/symcheck.sh
+  - Closed: 2026-12-29T20:55:32Z
+
+- update_local_case_sip: Update Local commits in a repository with core.ignorecase=true, leaving files renamed only in letter case and naming them
+  - Started: 2026-12-29T20:55:44Z
+  - Limit: 900s
+  - Test: exit=0 ms=663 limit=60s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/casecheck.sh
+  - Closed: 2026-12-29T20:56:53Z
+
+- install_ps1_generator_sip: install.ps1 configures with a generator that works first, so Windows builds no longer show CMake's EnableLanguage error
+  - Started: 2026-12-29T20:57:28Z
+  - Limit: 900s
+  - Test: exit=9 ms=967 limit=90s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/gencheck.sh
+  - Test: exit=0 ms=2362 limit=90s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/gencheck.sh
+  - Test: exit=0 ms=2000 limit=90s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/gencheck.sh
+  - Closed: 2026-12-29T20:58:11Z
+
+- tissdb_client_sip: glia talks to a TissDB server: health, databases, collections, documents and queries, with any text kept exactly
+  - Started: 2026-12-29T21:00:56Z
+  - Limit: 2400s
+  - Test: exit=1 ms=4671 limit=240s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/clientcheck.sh
+  - Test: exit=0 ms=2297 limit=240s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/clientcheck.sh
+  - Closed: 2026-12-29T21:03:44Z
+
+- tissdb_store_sip: The data directory goes into TissDB collections and back, and through a SQL backup, byte for byte
+  - Started: 2026-12-29T21:05:44Z
+  - Limit: 1800s
+  - Test: exit=0 ms=5316 limit=240s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/storecheck.sh
+  - Closed: 2026-12-29T21:06:01Z
+
+- tissdb_service_sip: glia keeps the TissDB plugin's settings, and starts its server in the background and stops it
+  - Started: 2026-12-29T21:06:14Z
+  - Limit: 1800s
+  - Test: exit=0 ms=503 limit=240s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/servicecheck.sh
+  - Closed: 2026-12-29T21:07:55Z
+
+- tissdb_reads_sip: With the TissDB plugin on, glia reads the data directory's files from the database, and says so when it can't
+  - Started: 2026-12-29T21:08:04Z
+  - Limit: 2400s
+  - Test: exit=0 ms=2436 limit=120s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/readcheck.sh
+  - Test: exit=0 ms=2335 limit=120s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/readcheck.sh
+  - Closed: 2026-12-29T21:11:03Z
+
+- tissdb_install_sip: glia tissdb on installs TissDB from a local checkout or the repository on the port given, moves data/ into it, and advises each step; off exports it back with a SQL backup; on again asks to restore or reinstall
+  - Started: 2026-12-29T21:11:28Z
+  - Limit: 3600s
+  - Test: exit=20 ms=74302 limit=570s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/installcheck2.sh
+  - Test: exit=33 ms=75206 limit=570s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/installcheck2.sh
+  - Test: exit=0 ms=76208 limit=570s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/installcheck2.sh
+  - Closed: 2026-12-29T21:19:12Z
+
+- tissdb_plugins_page_sip: File > Plugins lists the TissDB plugin; turning it on or off there runs the installer or the export, advising each step
+  - Started: 2026-12-29T21:19:16Z
+  - Limit: 2400s
+  - Test: exit=1 ms=21973 limit=400s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/pagecheck.sh
+  - Test: exit=124 ms=400016 limit=400s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/pagecheck.sh
+  - Closed: 2026-12-29T21:30:13Z
+
+- tissdb_dashboard_install_sip: From File > Plugins, TissDB is installed, turned off with its export, and restored, without a message that waits in the middle of the steps
+  - Started: 2026-12-29T21:33:11Z
+  - Limit: 1200s
+  - Test: exit=0 ms=14738 limit=300s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/pagecheck.sh
+  - Closed: 2026-12-29T21:33:30Z
+
+- tissdb_catalogs_sip: The Plugins page's TissDB texts and Update Local's two new reasons are in every language's catalog
+  - Started: 2026-12-29T21:33:56Z
+  - Limit: 900s
+  - Test: exit=0 ms=8634 limit=240s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/catalogcheck.sh
+  - Closed: 2026-12-29T21:34:08Z
+
+- tissdb_windows_build_sip: The TissDB plugin's sockets and processes build for Windows without warnings, and glia.exe tissdb runs
+  - Started: 2026-12-29T21:34:18Z
+  - Limit: 1200s
+  - Test: exit=12 ms=40058 limit=500s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/wincheck.sh
+  - Test: exit=0 ms=4710 limit=500s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/wincheck.sh
+  - Closed: 2026-12-29T21:35:31Z
+
+- tissdb_docs_sip: The README, the command reference and the changelog describe the TissDB plugin, glia tissdb, and the Update Local and Windows build fixes
+  - Started: 2026-12-29T21:35:41Z
+  - Limit: 1200s
+  - Test: exit=10 ms=179320 limit=400s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/doccheck.sh
+  - Test: exit=11 ms=584 limit=400s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/doccheck.sh
+  - Test: exit=12 ms=389 limit=400s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/doccheck.sh
+  - Closed: 2026-12-29T21:41:23Z
+
+- tissdb_docs_commands_sip: glia --help lists tissdb, and the documented glia tissdb lines are taken as the command reference says
+  - Started: 2026-12-29T21:41:28Z
+  - Limit: 600s
+  - Test: exit=0 ms=422 limit=400s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/doccheck.sh
+  - Closed: 2026-12-29T21:41:31Z
+
+- delivery_regression_sip: Every suite passes on a clean copy before delivery
+  - Started: 2026-12-29T21:42:00Z
+  - Limit: 3600s
+  - Test: exit=1 ms=414818 limit=3300s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/regress_final.sh
+  - Closed: 2026-12-29T21:53:24Z
+
+- tissdb_records_sip: Each file of the data directory is kept as records in tables of its kind (tasks, bypasses, commands, translations, settings, lines, XML nodes), and the files are made again from them
+  - Started: 2026-12-29T21:53:26Z
+  - Limit: 3600s
+  - Test: exit=1 ms=6893 limit=240s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/recordscheck.sh
+  - Test: exit=0 ms=6591 limit=240s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/recordscheck.sh
+  - Closed: 2026-12-29T22:02:45Z
+
+- tissdb_record_reads_sip: With the plugin on, glia qtl reads tasks from the qtl tables and the rule checks read bypasses from the bypasses table
+  - Started: 2026-12-29T22:03:09Z
+  - Limit: 1800s
+  - Test: exit=0 ms=9405 limit=180s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/readcheck2.sh
+  - Closed: 2026-12-29T22:03:21Z
+
+- tissdb_records_flows_sip: Install, turn off, restore and reinstall work with records, from glia tissdb and from File > Plugins; a record changed in TissDB reaches the file
+  - Started: 2026-12-29T22:03:39Z
+  - Limit: 2400s
+  - Test: exit=0 ms=100463 limit=500s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/flowscheck.sh
+  - Closed: 2026-12-29T22:05:33Z
+
+- tissdb_records_docs_sip: The README, the command reference and the changelog say that the data is kept as records, in which tables
+  - Started: 2026-12-29T22:05:37Z
+  - Limit: 1200s
+  - Test: exit=0 ms=45128 limit=400s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/doccheck.sh
+  - Closed: 2026-12-29T22:06:52Z
+
+- delivery_records_regression_sip: Windows builds, and every suite passes on a clean copy, with the data kept as records
+  - Started: 2026-12-29T22:07:29Z
+  - Limit: 3600s
+  - Test: exit=1 ms=479234 limit=3000s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/final.sh
+  - Test: exit=0 ms=479228 limit=2869s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/final.sh
+  - Closed: 2026-12-29T22:27:52Z
+
+- windows_popup_scroll_sip: Long dialogs scroll on Windows: the dashboard uses the alternate screen, so the console gives glia the wheel; Home and End reach the ends, and the dialog says it scrolls
+  - Started: 2026-12-29T22:34:52Z
+  - Limit: 1800s
+  - Test: exit=0 ms=68939 limit=500s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/scrollcheck.sh
+  - Closed: 2026-12-29T22:36:48Z
+
+- tissdb_patch_sip: tissdb.patch fixes TissDB's lost records after a restart, quoted texts read as times, and the 500 for deleting a missing database, and applies to the quanta_tissu checkout
+  - Started: 2026-12-29T22:36:58Z
+  - Limit: 1800s
+  - Test: exit=0 ms=79205 limit=300s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/patchcheck.sh
+  - Closed: 2026-12-29T22:40:01Z
+
+- install_sh_tissdb_sip: sh install.sh --with-tissdb builds TissDB first, then glia, and turns the plugin on; again, it replaces the server without importing again; --uninstall exports first
+  - Started: 2026-12-29T22:40:28Z
+  - Limit: 3600s
+  - Test: exit=0 ms=158812 limit=1200s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/installflagcheck.sh
+  - Closed: 2026-12-29T22:45:04Z
+
+- install_ps1_tissdb_sip: install.ps1 -WithTissdb does what install.sh --with-tissdb does: TissDB first, the plugin on, a second run that keeps the records, an uninstall that exports
+  - Started: 2026-12-29T22:45:15Z
+  - Limit: 3600s
+  - Test: exit=0 ms=177781 limit=1200s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/installflagcheck_ps1.sh
+  - Closed: 2026-12-29T22:49:20Z
+
+- install_flag_docs_sip: The README, command reference and changelog describe --with-tissdb and -WithTissdb, glia tissdb restart, tissdb.patch, and scrolling long dialogs
+  - Started: 2026-12-29T22:49:24Z
+  - Limit: 1200s
+  - Test: exit=0 ms=20283 limit=400s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/doccheck.sh
+  - Closed: 2026-12-29T22:50:17Z
+
+- delivery_install_flag_sip: Every suite passes on a clean copy, and Windows builds, with the install flag, restart and dialog scrolling
+  - Started: 2026-12-29T22:50:23Z
+  - Limit: 3600s
+  - Test: exit=1 ms=444269 limit=3000s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/final.sh
+  - Test: exit=0 ms=448839 limit=3000s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/final.sh
+  - Closed: 2026-12-29T23:06:04Z
+
+- app_records_sip: glia's own files are kept as records one file at a time: the Taskbox's tasks, command runs, state, workflow stages and tasks, settings and lines, each read, written, listed and removed by its path, with a revision
+  - Started: 2026-12-29T23:08:51Z
+  - Limit: 3600s
+  - Test: exit=0 ms=7953 limit=240s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/recordscheck.sh
+  - Closed: 2026-12-29T23:11:08Z
+
+- app_files_layer_sip: With the plugin on, glia and sorrel read and write their own files through TissDB records: state, history, the Taskbox, plans, workflows and templates, configurations, macros, the plugin selection, the language and the audit ledger
+  - Started: 2026-12-29T23:11:08Z
+  - Limit: 3600s
+  - Test: exit=40 ms=5598 limit=300s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/appcheck.sh
+  - Test: exit=0 ms=5859 limit=300s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/appcheck.sh
+  - Closed: 2026-12-29T23:15:33Z
+
+- app_files_lifecycle_sip: Turning the plugin on imports glia's own files into records, turning it off writes them back to the disk, and restore brings them back
+  - Started: 2026-12-29T23:15:47Z
+  - Limit: 2700s
+  - Test: exit=11 ms=2685 limit=300s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/lifecyclecheck.sh
+  - Test: exit=0 ms=7404 limit=300s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/lifecyclecheck.sh
+  - Closed: 2026-12-29T23:17:22Z
+
+- app_files_docs_sip: The docs say which of glia's own files the plugin keeps as records, in which tables, and what stays on the disk; the new code keeps glia's rules
+  - Started: 2026-12-29T23:17:32Z
+  - Limit: 1800s
+  - Test: exit=0 ms=42001 limit=400s bash /tmp/claude-1000/-home-me/6365f916-cf00-4047-acbe-fda5df0d6c9a/scratchpad/doccheck.sh
+  - Closed: 2026-12-29T23:19:23Z
+
+- delivery_app_files_sip: Every suite passes on a clean copy, Windows builds, and glia's own files go through TissDB and back
+  - Started: 2026-12-29T23:19:33Z
+  - Limit: 3600s

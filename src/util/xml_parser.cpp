@@ -31,6 +31,10 @@ std::shared_ptr<XmlNode> XmlParser::parse(const std::string& path) {
     if (!file.is_open()) return nullptr;
 
     std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    return parseText(content);
+}
+
+std::shared_ptr<XmlNode> XmlParser::parseText(const std::string& content) {
     size_t pos = 0;
     skipWhitespace(content, pos);
     while (pos + 2 <= content.length() && content.substr(pos, 2) == "<?") {

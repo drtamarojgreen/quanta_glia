@@ -21,6 +21,7 @@
 // code text; without it, the entry covers that rule throughout the file. An entry with
 // no reason, or a rule with no file, is invalid and has no effect.
 
+#include "data_files.h"
 #include "fs_utils.h"
 #include "string_utils.h"
 #include "xml_parser.h"
@@ -44,6 +45,21 @@ public:
         bypass.m_root = root;
         const fs::path path = fs::path(root) / "data" / "bypass.xml";
         bypass.m_path = path.string();
+        // Records of the bypasses table, where the TissDB plugin keeps the data directory.
+        if (const auto held = data::records(path, "bypasses")) {
+            if (!held->problem.empty()) bypass.m_invalid.push_back(held->problem);
+            for (const auto& record : held->records) {
+                const auto at = [&](const char* column) {
+                    const auto found = record.find(column);
+                    return found == record.end() ? std::string() : found->second;
+                };
+                Entry entry{at("rule"), at("file"), at("contains"), at("card"), trim(at("reason"))};
+                const std::string problem = validate(entry);
+                if (problem.empty()) bypass.m_entries.push_back(entry);
+                else bypass.m_invalid.push_back(problem + " (" + describe(entry) + ")");
+            }
+            return bypass;
+        }
         if (!fs::exists(path)) return bypass;
 
         auto xml = XmlParser::parse(path.string());
